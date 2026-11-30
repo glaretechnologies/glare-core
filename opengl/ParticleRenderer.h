@@ -57,14 +57,14 @@ struct ParticleEmitterSettings
 	// emission_linear_rgb * emission_scale.  It is added whatever the opacity.
 	//
 	// A particle with zero alpha only adds light - sparks, fire, magic - and since adding is commutative these never
-	// need ordering.  Particles with non-zero alpha occlude what's behind them, like snow or smoke.  Those do strictly
-	// need to be drawn back-to-front, and aren't: they're drawn in the order the buffer happens to hold them.  That's
-	// invisible while the particles are small or faint, and shows up as flickering where large, opaque ones overlap.
+	// need ordering among themselves.  Particles with non-zero alpha occlude what's behind them, like snow or smoke,
+	// including emission-only particles, so strictly everything needs drawing back-to-front.  Emitters are, ordered by
+	// the depth of emitter_pos_ws, but the particles within an emitter aren't: they're drawn in the order the buffer
+	// happens to hold them.  That's invisible while the particles are small or faint, and shows up as flickering where
+	// large, opaque ones overlap.
 	Colour3f start_albedo, end_albedo;
 	float start_alpha, end_alpha;
 	Colour3f start_emission, end_emission;
-
-	bool isEmissionOnly() const { return (start_alpha == 0.f) && (end_alpha == 0.f); }
 
 	// False for a continuous emitter, whose particles respawn when they die, and which starts up already running, with
 	// its particles spread through their lives.
@@ -105,16 +105,17 @@ which is the source: pass N reads buffer A and captures into B, pass N+1 the oth
 of its own for both roles, since the vertex layouts differ (the simulation reads all five fields per vertex, the draw
 pass reads two of them per instance).  So four VAOs per emitter, built once, in the first think() after addEmitter().
 
-The particles are drawn with premultiplied "over" blending and no depth write, and aren't sorted - sorting would be
-the one thing to force per-frame CPU work proportional to the particle count, or a GPU sort.  Emission-only particles
-don't need it; see ParticleEmitterSettings for what it costs occluding ones.  They do depth-test against the scene, so
-geometry occludes them.
+The particles are drawn with premultiplied "over" blending and no depth write.  Emitters are sorted back-to-front by
+emitter position, but individual particles aren't - sorting those would be the one thing to force
+per-frame CPU work proportional to the particle count, or a GPU sort.  Emission-only particles don't need it; see
+ParticleEmitterSettings for what it costs occluding ones.  They do depth-test against the scene, so geometry occludes
+them.
 
 Particles are lit by the sun and sky, with the sun shadowed by the engine's shadow maps and cloud shadows, and fogged
 like other geometry.  So the draw program is built by the engine - see OpenGLEngine::buildParticleDrawProgram().
 
 Not handled:
- - sorting of occluding particles.
+ - sorting of occluding particles within an emitter, or between emitters whose particles interpenetrate.
  - collision with the scene, or lighting from local lights.
  - textured or animated particles: the shape is a procedural radial falloff.
  - varying num_particles on an existing emitter - updateEmitter() keeps the pool it was built with.
@@ -177,6 +178,7 @@ private:
 
 	void buildShadersIfNeeded();
 	void buildEmitterGLData(ParticleEmitter& emitter);
+	void drawEmitter(const ParticleEmitter& emitter); // Sets the emitter's uniforms and draws its particles.  Expects draw_prog to be in use.
 	bool getUniformLocationsIfNeeded(); // Returns true once both programs are built and their uniform locations cached.
 
 	Reference<OpenGLProgram> update_prog; // The transform feedback simulation program.  Shared by every emitter.
@@ -206,4 +208,12 @@ private:
 	std::vector<Reference<ParticleEmitter> > emitters_to_destroy; // Removed emitters, whose GL objects are deleted by the next think().
 	std::map<Handle, ParticleEmitter*> handle_to_emitter;
 	Handle next_handle;
+
+	// The emitters in back-to-front draw order, rebuilt by each draw().  A member so that it doesn't allocate every frame.
+	struct EmitterDepth
+	{
+		float view_z; // View-space z of the emitter position.  The camera looks down -z, so more negative is further away.
+		const ParticleEmitter* emitter;
+	};
+	std::vector<EmitterDepth> sorted_emitters;
 };

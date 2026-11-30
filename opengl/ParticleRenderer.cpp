@@ -20,6 +20,7 @@ Copyright Glare Technologies Limited 2026 -
 #include "../utils/RefCounted.h"
 #include "../utils/StringUtils.h"
 #include "../utils/Vector.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <tracy/Tracy.hpp>
@@ -577,6 +578,22 @@ void ParticleRenderer::think()
 }
 
 
+void ParticleRenderer::drawEmitter(const ParticleEmitter& emitter)
+{
+	const ParticleEmitterSettings& settings = emitter.settings;
+
+	glUniform1f (draw_locs.start_radius,          settings.start_radius);
+	glUniform1f (draw_locs.end_radius,            settings.end_radius);
+	glUniform4f (draw_locs.start_albedo_alpha,    settings.start_albedo.r, settings.start_albedo.g, settings.start_albedo.b, settings.start_alpha);
+	glUniform4f (draw_locs.end_albedo_alpha,      settings.end_albedo.r,   settings.end_albedo.g,   settings.end_albedo.b,   settings.end_alpha);
+	glUniform3f (draw_locs.start_emission,        settings.start_emission.r, settings.start_emission.g, settings.start_emission.b);
+	glUniform3f (draw_locs.end_emission,          settings.end_emission.r,   settings.end_emission.g,   settings.end_emission.b);
+
+	emitter.render_vao[emitter.cur_state]->bindVertexArray();
+	glDrawArraysInstanced(GL_TRIANGLE_STRIP, /*first=*/0, /*count=*/4, emitter.num_particles);
+}
+
+
 void ParticleRenderer::draw(const Matrix4f& view_matrix, const Matrix4f& proj_matrix)
 {
 	if(emitters.empty())
@@ -595,31 +612,21 @@ void ParticleRenderer::draw(const Matrix4f& view_matrix, const Matrix4f& proj_ma
 	// For emission-only particles, src_alpha is zero, so that is plain additive blending.
 	glBlendFunc(/*source factor=*/GL_ONE, /*destination factor=*/GL_ONE_MINUS_SRC_ALPHA);
 
-	// Occluding emitters first, then emission-only ones.  Emission over occluding particles is the right order round:
-	// a spark in front of a snowflake adds its light on top, whereas the reverse would have the snowflake hide light
-	// that was drawn before it existed.  Within each group there is no ordering - see the comment on ParticleEmitterSettings.
-	for(int pass=0; pass<2; ++pass)
+	// Emitters are drawn back-to-front, by the view-space depth of their emitter position, emission-only ones included:
+	// sparks behind smoke must be drawn before it, so that the smoke's "over" dims them, and sparks in front of it after.
+	// That's right for emitters whose particle clouds are separate, and can't be for ones that interpenetrate.  Particles
+	// within an emitter aren't ordered - see the comment on ParticleEmitterSettings.
+	sorted_emitters.resize(emitters.size());
+	for(size_t i=0; i<emitters.size(); ++i)
 	{
-		const bool emission_only_pass = pass == 1;
-
-		for(size_t i=0; i<emitters.size(); ++i)
-		{
-			const ParticleEmitter& emitter = *emitters[i];
-			const ParticleEmitterSettings& settings = emitter.settings;
-			if(settings.isEmissionOnly() != emission_only_pass || !emitter.isGLDataBuilt())
-				continue;
-
-			glUniform1f (draw_locs.start_radius,          settings.start_radius);
-			glUniform1f (draw_locs.end_radius,            settings.end_radius);
-			glUniform4f (draw_locs.start_albedo_alpha,    settings.start_albedo.r, settings.start_albedo.g, settings.start_albedo.b, settings.start_alpha);
-			glUniform4f (draw_locs.end_albedo_alpha,      settings.end_albedo.r,   settings.end_albedo.g,   settings.end_albedo.b,   settings.end_alpha);
-			glUniform3f (draw_locs.start_emission,        settings.start_emission.r, settings.start_emission.g, settings.start_emission.b);
-			glUniform3f (draw_locs.end_emission,          settings.end_emission.r,   settings.end_emission.g,   settings.end_emission.b);
-
-			emitter.render_vao[emitter.cur_state]->bindVertexArray();
-			glDrawArraysInstanced(GL_TRIANGLE_STRIP, /*first=*/0, /*count=*/4, emitter.num_particles);
-		}
+		sorted_emitters[i].view_z = (view_matrix * emitters[i]->settings.emitter_pos_ws)[2];
+		sorted_emitters[i].emitter = emitters[i].ptr();
 	}
+	std::sort(sorted_emitters.begin(), sorted_emitters.end(), [](const EmitterDepth& a, const EmitterDepth& b) { return a.view_z < b.view_z; }); // Most negative z, so furthest away, first.
+
+	for(size_t i=0; i<sorted_emitters.size(); ++i)
+		if(sorted_emitters[i].emitter->isGLDataBuilt())
+			drawEmitter(*sorted_emitters[i].emitter);
 
 	VAO::unbind();
 	OpenGLProgram::useNoPrograms();
