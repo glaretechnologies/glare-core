@@ -17,6 +17,7 @@ Copyright Glare Technologies Limited 2025 -
 #include "Hasher.h"
 //#include "HashMapInsertOnly2.h"
 //#include "HashMap2.h"
+#include "HashMap3.h"
 #include "StringUtils.h"
 #include "../maths/PCG32.h"
 #include "PlatformUtils.h"
@@ -63,6 +64,15 @@ static void printTimingResult(const std::string& op_name, double elapsed, int N)
 
 static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOOKUPS, bool do_reservation)
 {
+#ifdef NDEBUG
+	const int NUM_TRIALS = 5;
+#else
+	const int NUM_TRIALS = 1;
+#endif
+
+	std::vector<std::pair<std::string, double>> insert_results;
+	std::vector<std::pair<std::string, double>> lookup_results;
+
 	// Test std::map
 	/*{
 		Timer timer;
@@ -92,37 +102,86 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		printTimingResult("std::map lookups", elapsed, N);
 		TestUtils::silentPrint(toString(num_present));
 	}*/
-
-	// Test std::unordered_map
-	if(0)
 	{
-		Timer timer;
-		std::unordered_map<int, int> m;
-		if(do_reservation)
-			m.reserve(N);
-
-		for(int i=0; i<N; ++i)
-		{
-			const int x = testdata[i];
-			m.insert(std::make_pair(x, x));
-		}
-
-		double elapsed = timer.elapsed();
-		printTimingResult("std::unordered_map insert", elapsed, N);
-
-		// Test lookup performance
-		timer.reset();
+		double min_insert_elapsed = 1.0e10;
+		double min_lookup_elapsed = 1.0e10;
 		int num_present = 0;
-		for(int i=0; i<NUM_LOOKUPS; ++i)
+		for(int t=0; t<NUM_TRIALS; ++t)
 		{
-			const int x = testdata[i];
-			std::unordered_map<int, int>::const_iterator it = m.find(x);
-			if(it != m.end())
-				num_present++;
+			Timer timer;
+			std::map<int, int> m;
+		
+			for(int i=0; i<N; ++i)
+			{
+				const int x = testdata[i];
+				m.insert(std::make_pair(x, x));
+			}
+
+			double elapsed = timer.elapsed();
+			min_insert_elapsed = myMin(elapsed, min_insert_elapsed);
+
+			// Test lookup performance
+			timer.reset();
+		
+			for(int i=0; i<NUM_LOOKUPS; ++i)
+			{
+				const int x = testdata[i];
+				std::map<int, int>::const_iterator it = m.find(x);
+				if(it != m.end())
+					num_present++;
+			}
+
+			elapsed = timer.elapsed();
+			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
 		}
 
-		elapsed = timer.elapsed();
-		printTimingResult("std::unordered_map lookups", elapsed, N);
+		insert_results.push_back({"std::map insert", min_insert_elapsed});
+		lookup_results.push_back({"std::map lookups", min_lookup_elapsed});
+		//printTimingResult("std::map insert", min_insert_elapsed, N);
+		//printTimingResult("std::map lookups", min_lookup_elapsed, N);
+		TestUtils::silentPrint(toString(num_present));
+	}
+
+	
+	{
+		double min_insert_elapsed = 1.0e10;
+		double min_lookup_elapsed = 1.0e10;
+		int num_present = 0;
+		for(int t=0; t<NUM_TRIALS; ++t)
+		{
+			Timer timer;
+			std::unordered_map<int, int> m;
+			if(do_reservation)
+				m.reserve(N);
+		
+			for(int i=0; i<N; ++i)
+			{
+				const int x = testdata[i];
+				m.insert(std::make_pair(x, x));
+			}
+
+			double elapsed = timer.elapsed();
+			min_insert_elapsed = myMin(elapsed, min_insert_elapsed);
+
+			// Test lookup performance
+			timer.reset();
+		
+			for(int i=0; i<NUM_LOOKUPS; ++i)
+			{
+				const int x = testdata[i];
+				std::unordered_map<int, int>::const_iterator it = m.find(x);
+				if(it != m.end())
+					num_present++;
+			}
+
+			elapsed = timer.elapsed();
+			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
+		}
+
+		//printTimingResult("std::unordered_map insert", min_insert_elapsed, N);
+		//printTimingResult("std::unordered_map lookups", min_lookup_elapsed, N);
+		insert_results.push_back({"std::unordered_map insert", min_insert_elapsed});
+		lookup_results.push_back({"std::unordered_map lookups", min_lookup_elapsed});
 		TestUtils::silentPrint(toString(num_present));
 	}
 	
@@ -158,34 +217,47 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 	}
 #endif
 
+
+
+
 	{
-		Timer timer;
-		HashMap<int, int> m(std::numeric_limits<int>::max(), /*expected num items=*/do_reservation ? N : 0);
-		
-		for(int i=0; i<N; ++i)
-		{
-			const int x = testdata[i];
-			m.insert(std::make_pair(x, x));
-		}
-
-		double elapsed = timer.elapsed();
-		printTimingResult("HashMap insert", elapsed, N);
-
-		// Test lookup performance
-		timer.reset();
+		double min_insert_elapsed = 1.0e10;
+		double min_lookup_elapsed = 1.0e10;
 		int num_present = 0;
-		for(int i=0; i<NUM_LOOKUPS; ++i)
+		for(int t=0; t<NUM_TRIALS; ++t)
 		{
-			const int x = testdata[i];
-			HashMap<int, int>::const_iterator it = m.find(x);
-			if(it != m.end())
-				num_present++;
+			Timer timer;
+			HashMap<int, int> m(std::numeric_limits<int>::max(), /*expected num items=*/do_reservation ? N : 0);
+		
+			for(int i=0; i<N; ++i)
+			{
+				const int x = testdata[i];
+				m.insert(std::make_pair(x, x));
+			}
+
+			double elapsed = timer.elapsed();
+			min_insert_elapsed = myMin(elapsed, min_insert_elapsed);
+
+			// Test lookup performance
+			timer.reset();
+		
+			for(int i=0; i<NUM_LOOKUPS; ++i)
+			{
+				const int x = testdata[i];
+				HashMap<int, int>::const_iterator it = m.find(x);
+				if(it != m.end())
+					num_present++;
+			}
+
+			elapsed = timer.elapsed();
+			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
 		}
 
-		elapsed = timer.elapsed();
-		printTimingResult("HashMap lookups", elapsed, N);
+		//printTimingResult("HashMap insert", min_insert_elapsed, N);
+		//printTimingResult("HashMap lookups", min_lookup_elapsed, N);
+		insert_results.push_back({"HashMap insert", min_insert_elapsed});
+		lookup_results.push_back({"HashMap lookups", min_lookup_elapsed});
 		TestUtils::silentPrint(toString(num_present));
-		//printVar(m.buckets_size);
 	}
 
 	
@@ -221,6 +293,50 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		printVar(m.buckets_size);
 	}
 #endif
+
+
+	// Test HashMap3 (empty policy)
+	if(0)
+	{
+		double min_insert_elapsed = 1.0e10;
+		double min_lookup_elapsed = 1.0e10;
+		int num_present = 0;
+		for(int t=0; t<NUM_TRIALS; ++t)
+		{
+			Timer timer;
+			SentinelKeyEmptyPolicy<int, int> empty_policy(/*empty key=*/std::numeric_limits<int>::max());
+			HashMap3<int, int> m(empty_policy, /*expected num items=*/do_reservation ? N : 0, /*allocator=*/nullptr);
+		
+			for(int i=0; i<N; ++i)
+			{
+				const int x = testdata[i];
+				m.insert(std::make_pair(x, x));
+			}
+
+			double elapsed = timer.elapsed();
+			min_insert_elapsed = myMin(elapsed, min_insert_elapsed);
+
+			// Test lookup performance
+			timer.reset();
+		
+			for(int i=0; i<NUM_LOOKUPS; ++i)
+			{
+				const int x = testdata[i];
+				HashMap3<int, int>::const_iterator it = m.find(x);
+				if(it != m.end())
+					num_present++;
+			}
+
+			elapsed = timer.elapsed();
+			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
+		}
+
+		//printTimingResult("HashMap3 insert", min_insert_elapsed, N);
+		//printTimingResult("HashMap3 lookups", min_lookup_elapsed, N);
+		insert_results.push_back({"HashMap3 insert", min_insert_elapsed});
+		lookup_results.push_back({"HashMap3 lookups", min_lookup_elapsed});
+		TestUtils::silentPrint(toString(num_present));
+	}
 	
 	// Test Jolt hash table
 #if TEST_JOLT_UNORDERED_MAP
@@ -257,6 +373,14 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		//printVar(m.buckets_size);
 	}
 #endif // TEST_JOLT_UNORDERED_MAP
+
+
+	// Print results
+	for(size_t i=0; i<insert_results.size(); ++i)
+		printTimingResult(insert_results[i].first, insert_results[i].second, N);
+	conPrint("");
+	for(size_t i=0; i<lookup_results.size(); ++i)
+		printTimingResult(lookup_results[i].first, lookup_results[i].second, N);
 }
 
 
