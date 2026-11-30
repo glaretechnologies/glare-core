@@ -7,7 +7,7 @@ Copyright Glare Technologies Limited 2023 -
 
 
 #include "../maths/mathstypes.h"
-#include "HashMap.h"
+#include "HashMap3.h"
 #include "Vector.h"
 
 
@@ -36,7 +36,7 @@ template <class Key, class Value, class KeyHasher>
 class FastIterMapLookUpIterator
 {
 public:
-	explicit FastIterMapLookUpIterator(js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector_, typename HashMap<Key, size_t, KeyHasher>::iterator it_) : vector(vector_), it(it_) {}
+	explicit FastIterMapLookUpIterator(js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector_, typename HashMap3<Key, size_t, KeyHasher, SentinelValueEmptyPolicy<Key, size_t>>::iterator it_) : vector(vector_), it(it_) {}
 
 	const Value& getValue() const { return (*vector)[it->second].value; }
 
@@ -44,7 +44,7 @@ public:
 	inline bool operator != (const FastIterMapLookUpIterator<Key, Value, KeyHasher>& other) const { return it != other.it; }
 
 	js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector;
-	typename HashMap<Key, size_t, KeyHasher>::iterator it;
+	typename HashMap3<Key, size_t, KeyHasher, SentinelValueEmptyPolicy<Key, size_t>>::iterator it;
 };
 
 
@@ -52,7 +52,7 @@ template <class Key, class Value, class KeyHasher>
 class FastIterMapConstLookUpIterator
 {
 public:
-	explicit FastIterMapConstLookUpIterator(const js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector_, typename HashMap<Key, size_t, KeyHasher>::const_iterator it_) : vector(vector_), it(it_) {}
+	explicit FastIterMapConstLookUpIterator(const js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector_, typename HashMap3<Key, size_t, KeyHasher, SentinelValueEmptyPolicy<Key, size_t>>::const_iterator it_) : vector(vector_), it(it_) {}
 
 	const Value& getValue() { return (*vector)[it->second].value; }
 
@@ -60,7 +60,7 @@ public:
 	inline bool operator != (const FastIterMapConstLookUpIterator<Key, Value, KeyHasher>& other) const { return it != other.it; }
 
 	const js::Vector<FastIterMapValueInfo<Key, Value>, 16>* vector;
-	typename HashMap<Key, size_t, KeyHasher>::const_iterator it;
+	typename HashMap3<Key, size_t, KeyHasher, SentinelValueEmptyPolicy<Key, size_t>>::const_iterator it;
 };
 
 
@@ -108,7 +108,7 @@ template <class Key, class Value, class KeyHasher>
 class FastIterMap
 {
 public:
-	FastIterMap(Key empty_key) : key_info_map(empty_key) {}
+	FastIterMap() : key_info_map(SentinelValueEmptyPolicy<Key, size_t>(/*empty value=*/std::numeric_limits<size_t>::max())) {}
 
 	~FastIterMap() {}
 
@@ -118,20 +118,13 @@ public:
 		key_info_map.clear();
 	}
 
-	// The empty key is handled explicitly in insert(), erase(), contains() and find(), as HashMap doesn't handle it (it just asserts), and keys may come from untrusted sources.
-
 	// Returns true if inserted, false otherwise.
 	bool insert(const Key& key, const Value& value)
 	{
-		assert(key != key_info_map.empty_key);
-		if(key == key_info_map.empty_key) // Prevent crashes using empty_key as a key
-			return false;
-
-		auto res = key_info_map.find(key);
-		if(res == key_info_map.end())
+		const size_t index = vector.size();
+		auto res = key_info_map.insert(std::make_pair(key, index));
+		if(res.second) // If was newly inserted:
 		{
-			const size_t index = vector.size();
-			key_info_map.insert(std::make_pair(key, index));
 			vector.push_back(FastIterMapValueInfo<Key, Value>({key, value}));
 			return true;
 		}
@@ -141,10 +134,6 @@ public:
 
 	void erase(const Key& key)
 	{
-		assert(key != key_info_map.empty_key);
-		if(key == key_info_map.empty_key) // Prevent crashes using empty_key as a key
-			return;
-
 		auto res = key_info_map.find(key);
 		if(res != key_info_map.end())
 		{
@@ -156,10 +145,10 @@ public:
 			else
 			{
 				// Move vector[back_index] to vector[index]
-				vector[index] = vector[back_index];
+				vector[index] = std::move(vector[back_index]);
 
 				// Update map so that map[back_elem_key] points at new index.
-				const Key back_elem_key = vector[back_index].key;
+				const Key back_elem_key = vector[index].key;
 				key_info_map[back_elem_key] = index;
 			}
 
@@ -170,22 +159,15 @@ public:
 
 	size_t size() const { return key_info_map.size(); }
 
-	bool contains(const Key& key) const { return (key != key_info_map.empty_key) && (key_info_map.find(key) != key_info_map.end()); }
+	bool contains(const Key& key) const { return key_info_map.find(key) != key_info_map.end(); }
 
-	// Returns end() for the empty key.
 	FastIterMapLookUpIterator<Key, Value, KeyHasher> find(const Key& key)
 	{
-		if(key == key_info_map.empty_key)
-			return end();
-
 		return FastIterMapLookUpIterator<Key, Value, KeyHasher>(&vector, key_info_map.find(key));
 	}
 
 	FastIterMapConstLookUpIterator<Key, Value, KeyHasher> find(const Key& key) const
 	{
-		if(key == key_info_map.empty_key)
-			return end();
-
 		return FastIterMapConstLookUpIterator<Key, Value, KeyHasher>(&vector, key_info_map.find(key));
 	}
 
@@ -225,7 +207,7 @@ public:
 	}
 
 
-	HashMap<Key, size_t, KeyHasher> key_info_map;
+	HashMap3<Key, size_t, KeyHasher, SentinelValueEmptyPolicy<Key, size_t> > key_info_map;
 	js::Vector<FastIterMapValueInfo<Key, Value>, 16> vector;
 };
 
