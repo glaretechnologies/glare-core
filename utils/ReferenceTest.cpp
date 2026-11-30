@@ -498,6 +498,17 @@ void run()
 
 		testAssert(i == 0);
 
+		// Test move constructor
+		{
+			Reference<TestClass> t = new TestClass(&i);
+
+			Reference<TestClass> t2 = std::move(t);
+			testAssert(t2->getRefCount() == 1);
+			testAssert(t.isNull());
+		}
+
+		testAssert(i == 0);
+
 		// Test returning refs from a function
 		{
 			Reference<DerivedTestClass> d = someFunc(&i);
@@ -588,6 +599,48 @@ void run()
 			Reference<TestClass> t2(new TestClass(&i));
 		
 			t = t2;
+		}
+		testAssert(i == 0);
+
+
+		// Test move assignment operator
+		{
+			TestClass* ob = new TestClass(&i);
+			Reference<TestClass> t(ob);
+			Reference<TestClass> t2;
+
+			t2 = std::move(t);
+
+			testAssert(t2.ptr() == ob);
+			testAssert(t2->getRefCount() == 1);
+			testAssert(t.isNull());
+		}
+		testAssert(i == 0);
+
+		// Test move assignment operator, assigning reference to another when both point to different objects
+		{
+			TestClass* ob = new TestClass(&i);
+			TestClass* ob2 = new TestClass(&i);
+			Reference<TestClass> t(ob);
+			Reference<TestClass> t2(ob2);
+
+			t2 = std::move(t);
+
+			testAssert(t2.ptr() == ob);
+			testAssert(t2->getRefCount() == 1);
+			testAssert(t.isNull());
+		}
+		testAssert(i == 0);
+
+		// Test move assignment operator to itself
+		{
+			TestClass* ob = new TestClass(&i);
+			Reference<TestClass> t(ob);
+
+			t = std::move(t);
+
+			testAssert(t.ptr() == ob);
+			testAssert(t->getRefCount() == 1);
 		}
 		testAssert(i == 0);
 	}

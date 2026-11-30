@@ -11,6 +11,7 @@ Copyright Glare Technologies Limited 2021 -
 #include "RefCounted.h"
 #include "Platform.h"
 #include <cassert>
+#include <utility>
 
 
 // References destroy objects via this function.  By default it just deletes the object, but this function can be specialised
@@ -62,6 +63,14 @@ public:
 			ob->incRefCount();
 	}
 
+	// Move constructor
+	Reference(Reference<T>&& other) noexcept
+	{
+		ob = other.ob;
+		other.ob = nullptr;
+	}
+
+
 	~Reference()
 	{
 		if(ob)
@@ -90,6 +99,26 @@ public:
 			assert(prev_ref_count > 0);
 			if(prev_ref_count == 1)
 				destroyAndFreeOb(old_ob);
+		}
+
+		return *this;
+	}
+
+	// Move assignment operator
+	Reference& operator = (Reference&& other) noexcept
+	{
+		if(this != &other)
+		{
+			T* old_ob = ob;
+			ob = other.ob;
+			other.ob = nullptr;
+			if(old_ob)
+			{
+				const int64 prev_ref_count = old_ob->decRefCount();
+				assert(prev_ref_count > 0);
+				if(prev_ref_count == 1)
+					destroyAndFreeOb(old_ob);
+			}
 		}
 
 		return *this;
@@ -127,21 +156,7 @@ public:
 
 	void takeFrom(Reference& other)
 	{
-		if(this == &other)
-			return;
-
-		// Decrement reference count for the object that this reference used to refer to.
-		if(ob)
-		{
-			const int64 prev_ref_count = ob->decRefCount();
-			assert(prev_ref_count > 0);
-			if(prev_ref_count == 1)
-				destroyAndFreeOb(ob);
-		}
-
-		ob = other.ob;
-		other.ob = nullptr;
-		// We don't need to change ob's reference count, as the total number of references is unchanged.
+		*this = std::move(other);
 	}
 
 
