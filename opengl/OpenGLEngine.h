@@ -68,6 +68,7 @@ class Query;
 class TimestampQuery;
 class BufferedTimeElapsedQuery;
 class GaussianSplatRenderer;
+class ParticleRenderer;
 class SSRBlurPyramid;
 class SSRBlurPyramidTextures;
 class IrradianceProbes;
@@ -1717,13 +1718,25 @@ private:
 	void drawAlphaBlendedObjects(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
 	void drawAlphaPunchThroughObjects(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
 	void drawSplatClouds(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
+	void drawParticles(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
 	bool allocSplatAccumBuffersIfNeeded(); // Allocates the buffers splat clouds blend into, matching the main colour buffer.  Returns false if they're unavailable.
 	void resolveSplatAccumBuffer(); // Composites the splat accumulation buffer onto the main colour buffer, undoing the engine's display transform once.
 public:
 	// Renders Gaussian splat clouds.  Owned by the engine, and cheap until the first cloud is registered with it: it
 	// doesn't build its shaders until then.  draw() drives it, so callers only need addObject()/removeObject().
 	GaussianSplatRenderer& getSplatRenderer() { return *splat_renderer.ptr(); }
+
+	// Draws GPU particle systems.  Owned by the engine, and cheap until the first emitter is registered with it: it
+	// doesn't build its shaders or allocate any buffers until then.  draw() both simulates and draws it, so callers
+	// only need addEmitter()/removeEmitter().
+	ParticleRenderer& getParticleRenderer() { return *particle_renderer.ptr(); }
+
+	// Builds ParticleRenderer's billboard program.  Built here because its fragment shader uses the engine's lighting and
+	// shadowing.  The uniform blocks and standard texture units are set up once linking has finished, which with parallel
+	// shader compilation is in a later frame.
+	OpenGLProgramRef buildParticleDrawProgram(const OpenGLProgramExtraArgs& extra_args);
 private:
+	void doPostBuildForParticleDrawProgram(OpenGLProgramRef prog);
 	void drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
 	void drawAuroraTex();
 	void buildPrograms();
@@ -1993,6 +2006,7 @@ private:
 	js::Vector<BatchDrawInfoWithDist, 16> temp_batch_draw_info_dist;
 
 	UniqueRef<GaussianSplatRenderer> splat_renderer;
+	UniqueRef<ParticleRenderer> particle_renderer;
 public:
 	// What drawSplatClouds() actually drew last frame, after frustum culling.  Read by
 	// GaussianSplatRenderer::getDiagnostics(); comparing these against the totals is how you tell whether culling is

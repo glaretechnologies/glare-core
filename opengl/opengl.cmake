@@ -99,6 +99,8 @@ ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/GaussianSplatRenderer.cpp
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/GaussianSplatRenderer.h
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/SSRBlurPyramid.cpp
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/SSRBlurPyramid.h
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/ParticleRenderer.cpp
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/ParticleRenderer.h
 )
 # NOTE: RenderStatsWidget.cpp and .h are not included in the above because they use GLUI.
 
@@ -204,6 +206,10 @@ ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/probe_debug_vert_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/probe_debug_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/OIT_composite_vert_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/OIT_composite_frag_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/particle_vert_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/particle_frag_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/particle_update_vert_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/particle_update_frag_shader.glsl
 )
 
 

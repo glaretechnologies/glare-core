@@ -19,6 +19,7 @@ Copyright Glare Technologies Limited 2023 -
 #include "MeshPrimitiveBuilding.h"
 #include "OpenGLMeshRenderData.h"
 #include "GaussianSplatRenderer.h"
+#include "ParticleRenderer.h"
 #include "SSRBlurPyramid.h"
 #include "AsyncTextureLoader.h"
 #include "Query.h"
@@ -582,6 +583,9 @@ OpenGLEngine::OpenGLEngine(const OpenGLEngineSettings& settings_)
 	// Doesn't touch OpenGL, and doesn't build its shaders until the first splat cloud is registered with it, so an
 	// engine that never renders one pays essentially nothing for this.
 	splat_renderer.set(new GaussianSplatRenderer(*this));
+
+	// Likewise doesn't touch OpenGL, and builds nothing until the first emitter is registered.
+	particle_renderer.set(new ParticleRenderer(*this));
 
 	ssr_blur_pyramid.set(new SSRBlurPyramid());
 
@@ -3121,6 +3125,8 @@ void OpenGLEngine::finishBuildingProg(OpenGLProgram* prog)
 		doPostBuildForTransparentProgram(prog);
 	else if(prog->prog_name == "depth")
 		doPostBuildForDepthDrawProgram(prog);
+	else if(prog->prog_name == "particle_draw")
+		doPostBuildForParticleDrawProgram(prog);
 	else
 	{
 		// User-defined custom program
@@ -7299,6 +7305,37 @@ OpenGLProgramRef OpenGLEngine::buildProbeDebugProg()
 }
 
 
+// The vertex shader doesn't use the engine's lighting, and is built without the engine's preprocessor defines: those set
+// a mediump default on WebGL, which is too coarse for world-space particle positions.
+OpenGLProgramRef OpenGLEngine::buildParticleDrawProgram(const OpenGLProgramExtraArgs& extra_args)
+{
+	const std::string key_defs = preprocessorDefsForKey(ProgramKey(ProgramKey::ProgramName_blur_ssao, ProgramKeyArgs())); // Needed to define MATERIALISE_EFFECT to 0 etc. for frag_utils_glsl.
+
+	OpenGLProgramRef prog = new OpenGLProgram(
+		"particle_draw", // finishBuildingProg() matches on this name.
+		new OpenGLShader(shaders_dir + "/particle_vert_shader.glsl", version_directive, /*preprocessor defines=*/std::string(), GL_VERTEX_SHADER),
+		new OpenGLShader(shaders_dir + "/particle_frag_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_frag_structs, GL_FRAGMENT_SHADER),
+		getAndIncrNextProgramIndex(),
+		/*wait for build to complete=*/!parallel_shader_compile_support,
+		extra_args
+	);
+	addProgram(prog);
+
+	if(prog->isBuilt()) // Else finishBuildingProg() does this once linking has finished.
+		doPostBuildForParticleDrawProgram(prog);
+
+	return prog;
+}
+
+
+void OpenGLEngine::doPostBuildForParticleDrawProgram(OpenGLProgramRef prog)
+{
+	getUniformLocations(prog);
+	setStandardTextureUnitUniformsForProgram(*prog);
+	bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+}
+
+
 // Draw a small sphere at each grid probe, shaded by looking that probe up in the direction of the sphere normal.
 // Called from draw() with the main render framebuffer bound, so the spheres get the scene's exposure.
 void OpenGLEngine::drawProbeDebugSpheres(const Matrix4f& view_matrix, const Matrix4f& proj_matrix)
@@ -7905,6 +7942,13 @@ void OpenGLEngine::draw()
 	// Applies any completed splat depth sorts and kicks off new ones.  Has to run after the frame's camera transform has
 	// been set, which it has by the time draw() is called, and before drawSplatClouds() reads the clouds' bounds.
 	splat_renderer->think();
+
+	// Advances the particle simulation for this frame, before anything reads the state buffers it writes.  Runs here
+	// rather than in drawParticles() because it binds buffers for transform feedback, which mustn't happen in the
+	// middle of a pass that has vertex data of its own bound.
+	particle_renderer->think();
+	VAO::unbind(); // think() may have bound VAOs of its own, or returned early (e.g. while its shaders are compiling) leaving the previous binding, so make the binding match current_bound_VAO.
+	current_bound_VAO = NULL;
 
 
 
@@ -8896,7 +8940,12 @@ void OpenGLEngine::draw()
 
 	//================= Draw triangle batches with that use alpha-blending (e.g. participating media materials / particles, text objects) =================
 	drawAlphaBlendedObjects(view_matrix, proj_matrix);
-	
+
+	//================= Draw particles =================
+	// After the alpha-blended objects: particles are additive, so they don't need to be ordered against each other, but
+	// they do need to go on top of whatever was blended into the colour buffer before them.
+	drawParticles(view_matrix, proj_matrix);
+
 	//================= Draw triangle batches with transparent materials =================
 	drawTransparentMaterialBatches(view_matrix, proj_matrix);
 
@@ -10860,6 +10909,53 @@ void OpenGLEngine::drawSplatClouds(const Matrix4f& view_matrix, const Matrix4f& 
 		resolveSplatAccumBuffer();
 
 	endGPUSection(GPUSection_SplatClouds);
+}
+
+
+/*
+Draws the particles of every registered emitter.  ParticleRenderer::think(), earlier in draw(), has already advanced
+them, so this only sets up the target and the blend state and hands over.
+
+Particles don't write depth, and get no ordering pass of the kind splat clouds get - see the comment on
+ParticleEmitterSettings::additive for what that costs.  What does have to be right is the depth test against the scene,
+which is what makes geometry occlude the particles behind it.
+*/
+void OpenGLEngine::drawParticles(const Matrix4f& view_matrix, const Matrix4f& proj_matrix)
+{
+	if(particle_renderer->numEmitters() == 0)
+		return;
+
+	DebugGroup debug_group("drawParticles()");
+	TracyGpuZone("drawParticles");
+	assertCurrentProgramIsZero();
+
+	if(current_scene->render_to_main_render_framebuffer)
+	{
+		current_scene->main_render_framebuffer->bindForDrawing();
+		current_scene->main_render_framebuffer->setSingleDrawBuffer(GL_COLOR_ATTACHMENT0); // Just draw to the colour buffer: the particle shader has nothing to say about surface normals.
+	}
+	else
+	{
+		if(this->target_frame_buffer)
+		{
+			this->target_frame_buffer->bindForDrawing();
+			this->target_frame_buffer->setSingleDrawBuffer(GL_COLOR_ATTACHMENT0);
+		}
+		else
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); // Bind to default frame buffer and use the draw buffer set already for it.
+	}
+
+	glEnable(GL_BLEND); // The blend function itself is set by ParticleRenderer::draw().
+	glDepthMask(GL_FALSE); // Don't write depth - particles must not occlude each other or anything drawn after them.
+	glDisable(GL_CULL_FACE); // The billboard quads face the camera, but their winding depends on the projection, so cull neither side.
+
+	particle_renderer->draw(view_matrix, proj_matrix);
+
+	VAO::unbind(); // ParticleRenderer::draw() may have bound VAOs of its own, or returned early (e.g. while its shaders are compiling) leaving the previous binding, so make the binding match current_bound_VAO.
+	current_bound_VAO = NULL;
+
+	glDepthMask(GL_TRUE); // Re-enable writing to depth buffer.
+	glDisable(GL_BLEND);
 }
 
 
