@@ -69,6 +69,7 @@ public:
 	inline void clearAndSetCapacity(size_t N);
 
 	inline void push_back(const T& t);
+	inline void push_back(T&& t);
 	inline void push_back_uninitialised();
 	inline void pop_back();
 	inline const T& back() const;
@@ -355,9 +356,9 @@ void Vector<T, alignment>::reserve(size_t n)
 		assert(n > 0);
 		T* new_e = static_cast<T*>(MemAlloc::alignedMalloc(sizeof(T) * n, alignment));
 
-		// Copy-construct new objects from existing objects.
-		// e[0] to e[size_-1] will now be proper initialised objects.
-		std::uninitialized_copy(e, e + size_, new_e);
+		// Move-construct new objects from existing objects (copy-construct, for types without a move constructor).
+		// new_e[0] to new_e[size_-1] will now be proper initialised objects.
+		std::uninitialized_move(e, e + size_, new_e);
 		
 		if(e)
 		{
@@ -604,6 +605,28 @@ void Vector<T, alignment>::push_back(const T& t)
 
 	// Construct e[size_] from t
 	::new ((e + size_)) T(t);
+
+	size_++;
+
+	assert(capacity_ >= size_);
+	assert(size_ > 0 ? (e != NULL) : true);
+}
+
+
+template <class T, size_t alignment>
+void Vector<T, alignment>::push_back(T&& t)
+{
+	assert(capacity_ >= size_);
+
+	// Check to see if we are out of capacity:
+	if(size_ == capacity_)
+	{
+		const size_t newcapacity = myMax(size_ + 1, 2 * capacity_);
+		reserve(newcapacity);
+	}
+
+	// Move-construct e[size_] from t
+	::new ((e + size_)) T(std::move(t));
 
 	size_++;
 
