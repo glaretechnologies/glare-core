@@ -1,0 +1,209 @@
+/*=====================================================================
+ParticleRenderer.h
+------------------
+Copyright Glare Technologies Limited 2026 -
+=====================================================================*/
+#pragma once
+
+
+#include "../graphics/colour3.h"
+#include "../maths/Vec4f.h"
+#include "../utils/MemAlloc.h"
+#include "../utils/Platform.h"
+#include "../utils/Reference.h"
+#include <map>
+#include <string>
+#include <vector>
+
+
+class Matrix4f;
+class OpenGLEngine;
+class OpenGLProgram;
+class VBO;
+class ParticleEmitter; // Defined in ParticleRenderer.cpp - the GPU state of one registered emitter.
+
+
+/*=====================================================================
+ParticleEmitterSettings
+-----------------------
+Describes one emitter.  Every particle it owns is respawned from these values when its life runs out, so changing them
+with ParticleRenderer::updateEmitter() takes effect gradually, as particles turn over, rather than all at once.
+=====================================================================*/
+struct ParticleEmitterSettings
+{
+	GLARE_ALIGNED_16_NEW_DELETE // Holds Vec4fs, which need 16-byte alignment.
+
+	ParticleEmitterSettings();
+
+	int num_particles; // The pool is fixed: a particle that dies is immediately reborn, so this is both the pool size and the number drawn.
+
+	Vec4f emitter_pos_ws; // Particles are born uniformly inside a ball of radius emit_radius around this point.
+	float emit_radius;
+
+	Vec4f initial_vel_ws; // m/s.  Each particle gets an approximately Gaussian random offset, with standard deviation vel_spread per component.
+	float vel_spread;
+
+	Vec4f accel_ws; // m/s^2.  Gravity, wind, etc.
+	float drag; // Fraction of speed lost per second: velocity is multiplied by exp(-drag * dt).
+
+	float min_life, max_life; // s.  Each particle's lifetime is drawn uniformly from this range.
+
+	float start_radius, end_radius; // World-space radius of a particle at birth and at death.
+
+	// The particle's material at birth and at death, interpolated over its life.  These follow OpenGLMaterial.
+	//
+	// albedo is linear sRGB, lit by the sun (with shadows) and the sky.  alpha is the opacity of that lit part.
+	// emission is linear sRGB spectral radiance * 1.0e-9, in the same units as OpenGLMaterial
+	// emission_linear_rgb * emission_scale.  It is added whatever the opacity.
+	//
+	// A particle with zero alpha only adds light - sparks, fire, magic - and since adding is commutative these never
+	// need ordering.  Particles with non-zero alpha occlude what's behind them, like snow or smoke.  Those do strictly
+	// need to be drawn back-to-front, and aren't: they're drawn in the order the buffer happens to hold them.  That's
+	// invisible while the particles are small or faint, and shows up as flickering where large, opaque ones overlap.
+	Colour3f start_albedo, end_albedo;
+	float start_alpha, end_alpha;
+	Colour3f start_emission, end_emission;
+
+	bool isEmissionOnly() const { return (start_alpha == 0.f) && (end_alpha == 0.f); }
+
+	// False for a continuous emitter, whose particles respawn when they die, and which starts up already running, with
+	// its particles spread through their lives.
+	//
+	// True for a one-shot burst, such as a firework explosion: every particle is born at once at the start, at age 0, and
+	// isn't respawned when it dies.  ParticleRenderer removes a burst emitter by itself once max_life has been simulated,
+	// at which point every particle is dead, so its handle becomes invalid then.
+	bool burst;
+};
+
+
+/*=====================================================================
+ParticleRenderer
+----------------
+A simple GPU particle system.  Owned by OpenGLEngine - get at it with OpenGLEngine::getParticleRenderer().  Callers
+register an emitter with addEmitter() and keep the returned Handle to later change or remove it.
+
+Particle state lives only on the GPU.  Each frame the simulation pass runs the emitter's particles through
+particle_update_vert_shader.glsl and captures the results with transform feedback; the draw pass then reads that same
+buffer as per-instance vertex attributes and expands each particle into a camera-facing quad.  Nothing is read back,
+and the CPU cost per emitter per frame is a handful of uniform sets and two draw calls.
+
+Why transform feedback
+----------------------
+Compute shaders and SSBOs would be the obvious way to write particle state from the GPU, and neither exists in WebGL 2
+(OpenGL ES 3.0), which the engine also targets.  Transform feedback does exist there, and is the only GPU-side buffer
+write available, so it is what both backends use rather than maintaining two paths.
+
+Its constraint is that a shader invocation can only write its own output: there is no scatter, so particles can't be
+appended to a list or spawned by anything but themselves.  Hence the fixed pool - a particle whose age reaches its
+lifetime respawns itself from the emitter settings in the same pass, which needs no cross-invocation communication.
+Emission rate is therefore num_particles / mean_life, rather than something set directly.
+
+Ping-ponging
+------------
+A buffer can't be captured into and read from in the same pass, so each emitter holds two state buffers and alternates
+which is the source: pass N reads buffer A and captures into B, pass N+1 the other way around.  Each buffer gets a VAO
+of its own for both roles, since the vertex layouts differ (the simulation reads all five fields per vertex, the draw
+pass reads two of them per instance).  So four VAOs per emitter, built once, in the first think() after addEmitter().
+
+The particles are drawn with premultiplied "over" blending and no depth write, and aren't sorted - sorting would be
+the one thing to force per-frame CPU work proportional to the particle count, or a GPU sort.  Emission-only particles
+don't need it; see ParticleEmitterSettings for what it costs occluding ones.  They do depth-test against the scene, so
+geometry occludes them.
+
+Particles are lit by the sun and sky, with the sun shadowed by the engine's shadow maps and cloud shadows, and fogged
+like other geometry.  So the draw program is built by the engine - see OpenGLEngine::buildParticleDrawProgram().
+
+Not handled:
+ - sorting of occluding particles.
+ - collision with the scene, or lighting from local lights.
+ - textured or animated particles: the shape is a procedural radial falloff.
+ - varying num_particles on an existing emitter - updateEmitter() keeps the pool it was built with.
+=====================================================================*/
+class ParticleRenderer
+{
+public:
+	// Doesn't touch OpenGL: the buffers and the shader programs are built by the first think() with an emitter
+	// registered, so an engine that never draws a particle doesn't pay for them.
+	ParticleRenderer(OpenGLEngine& opengl_engine);
+	~ParticleRenderer();
+
+	// Identifies a registered emitter.  Callers keep this to later change or remove it.
+	typedef uint64 Handle;
+	static const Handle invalid_handle = 0;
+
+	// Registers an emitter.  Makes no OpenGL calls, so can be called when the engine's GL context isn't current: the
+	// emitter's state buffers are allocated and seeded with its initial particles by the next think(), so it is first
+	// drawn in the frame after this call.  A continuous emitter's initial particles are at random points in their lives, so
+	// that it starts up already running rather than emitting its first full batch in one go.
+	//
+	// Throws glare::Exception if settings.num_particles is not positive.
+	Handle addEmitter(const ParticleEmitterSettings& settings);
+
+	// Applies new settings to an existing emitter.  num_particles is ignored: the pool keeps the size it was built
+	// with.  Returns false if the handle isn't valid.
+	bool updateEmitter(Handle handle, const ParticleEmitterSettings& settings);
+
+	// Remove emitters.  Like addEmitter(), these make no OpenGL calls: the emitters stop being drawn at once, and their
+	// GL objects are deleted by the next think().
+	bool removeEmitter(Handle handle);
+	void removeAllEmitters(); // Invalidates all outstanding handles.
+
+	bool isValidHandle(Handle handle) const;
+
+	size_t numEmitters() const { return emitters.size(); }
+	uint64 numParticles() const; // Total over all emitters.
+
+	// Single-line summary of the emitters and their GPU memory use, for the diagnostics display.  Returns an empty
+	// string if no emitter is registered.
+	std::string getDiagnostics() const;
+
+	// Advances every emitter, with one transform feedback pass each.  Called by OpenGLEngine::draw() before any
+	// drawing, so that the state the draw pass reads is this frame's.  The timestep comes from the engine's current
+	// time, and is clamped: a long stall shouldn't teleport every particle.
+	// Also removes burst emitters whose particles have all died.
+	void think();
+
+	// Draws every emitter's particles.  Expects blending, the depth test and the target framebuffer to be set up by the
+	// caller - see OpenGLEngine::drawParticles().
+	void draw(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
+
+	// Null until the first think() with an emitter registered, and not built for a frame or two after that if the driver compiles shaders in
+	// parallel, so OpenGLEngine checks both before running either pass.
+	const Reference<OpenGLProgram>& getUpdateProgram() const { return update_prog; }
+	const Reference<OpenGLProgram>& getDrawProgram()   const { return draw_prog; }
+
+private:
+	GLARE_DISABLE_COPY(ParticleRenderer);
+
+	void buildShadersIfNeeded();
+	void buildEmitterGLData(ParticleEmitter& emitter);
+	bool getUniformLocationsIfNeeded(); // Returns true once both programs are built and their uniform locations cached.
+
+	Reference<OpenGLProgram> update_prog; // The transform feedback simulation program.  Shared by every emitter.
+	Reference<OpenGLProgram> draw_prog; // The billboard program.  Shared by every emitter.
+
+	// Uniform locations, looked up once both programs have finished linking - which, with parallel shader compilation,
+	// is later than when they were created.
+	struct UpdateProgLocs
+	{
+		int timestep, emitter_pos_ws, emit_radius, initial_vel_ws, vel_spread, accel_ws, drag, min_life, max_life, respawn;
+	};
+	struct DrawProgLocs
+	{
+		int view_matrix, proj_matrix, start_radius, end_radius, start_albedo_alpha, end_albedo_alpha, start_emission, end_emission;
+	};
+	UpdateProgLocs update_locs;
+	DrawProgLocs draw_locs;
+	bool uniform_locs_valid;
+
+	float last_think_time; // Engine time think() last ran at, which the timestep is the difference from.  Negative before the first think().
+
+	OpenGLEngine* opengl_engine;
+
+	Reference<VBO> quad_vbo; // The 4 corners the draw pass instances.  Shared by every emitter.
+
+	std::vector<Reference<ParticleEmitter> > emitters;
+	std::vector<Reference<ParticleEmitter> > emitters_to_destroy; // Removed emitters, whose GL objects are deleted by the next think().
+	std::map<Handle, ParticleEmitter*> handle_to_emitter;
+	Handle next_handle;
+};
