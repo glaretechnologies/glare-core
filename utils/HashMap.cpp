@@ -53,11 +53,11 @@ struct TestIdentityHashFunc
 };
 
 
-static void printTimingResult(const std::string& op_name, double elapsed, int N)
+static void printTimingResult(const std::string& op_name, double elapsed, int num_ops)
 {
 	conPrint(rightPad(op_name + " took", ' ', /*minwidth=*/40) + ::doubleToStringNSigFigs(elapsed * 1.0e3, 4) + " ms (" + 
-		doubleToStringNSigFigs(elapsed / N * 1.0e9, 4) + " ns / op, " + 
-		doubleToStringNSigFigs(N / elapsed * 1.0e-6, 4) + " M ops/s)");
+		doubleToStringNSigFigs(elapsed / num_ops * 1.0e9, 4) + " ns / op, " + 
+		doubleToStringNSigFigs(num_ops / elapsed * 1.0e-6, 4) + " M ops/s)");
 }
 
 
@@ -109,8 +109,6 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 
 		insert_results.push_back({"std::map insert", min_insert_elapsed});
 		lookup_results.push_back({"std::map lookups", min_lookup_elapsed});
-		//printTimingResult("std::map insert", min_insert_elapsed, N);
-		//printTimingResult("std::map lookups", min_lookup_elapsed, N);
 		TestUtils::silentPrint(toString(num_present));
 	}
 
@@ -151,8 +149,6 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
 		}
 
-		//printTimingResult("std::unordered_map insert", min_insert_elapsed, N);
-		//printTimingResult("std::unordered_map lookups", min_lookup_elapsed, N);
 		insert_results.push_back({"std::unordered_map insert", min_insert_elapsed});
 		lookup_results.push_back({"std::unordered_map lookups", min_lookup_elapsed});
 		TestUtils::silentPrint(toString(num_present));
@@ -192,8 +188,6 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
 		}
 
-		//printTimingResult("HashMap insert", min_insert_elapsed, N);
-		//printTimingResult("HashMap lookups", min_lookup_elapsed, N);
 		insert_results.push_back({"HashMap insert", min_insert_elapsed});
 		lookup_results.push_back({"HashMap lookups", min_lookup_elapsed});
 		TestUtils::silentPrint(toString(num_present));
@@ -269,8 +263,6 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 			min_lookup_elapsed = myMin(elapsed, min_lookup_elapsed);
 		}
 
-		//printTimingResult("HashMap3 insert", min_insert_elapsed, N);
-		//printTimingResult("HashMap3 lookups", min_lookup_elapsed, N);
 		insert_results.push_back({"HashMap3 insert", min_insert_elapsed});
 		lookup_results.push_back({"HashMap3 lookups", min_lookup_elapsed});
 		TestUtils::silentPrint(toString(num_present));
@@ -315,10 +307,10 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 
 	// Print results
 	for(size_t i=0; i<insert_results.size(); ++i)
-		printTimingResult(insert_results[i].first, insert_results[i].second, N);
+		printTimingResult(insert_results[i].first, insert_results[i].second, NUM_LOOKUPS);
 	conPrint("");
 	for(size_t i=0; i<lookup_results.size(); ++i)
-		printTimingResult(lookup_results[i].first, lookup_results[i].second, N);
+		printTimingResult(lookup_results[i].first, lookup_results[i].second, NUM_LOOKUPS);
 }
 
 
