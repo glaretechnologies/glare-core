@@ -159,6 +159,8 @@ public:
 
 	size_t size() const { return key_info_map.size(); }
 
+	bool empty() const { return key_info_map.empty(); }
+
 	bool contains(const Key& key) const { return key_info_map.find(key) != key_info_map.end(); }
 
 	FastIterMapLookUpIterator<Key, Value, KeyHasher> find(const Key& key)
