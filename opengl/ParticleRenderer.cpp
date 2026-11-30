@@ -372,11 +372,9 @@ ParticleRenderer::Handle ParticleRenderer::addEmitter(const ParticleEmitterSetti
 	emitter->simulated_time = 0;
 	emitter->handle = next_handle++;
 
-	const Handle handle = emitter->handle;
-	handle_to_emitter[handle] = emitter.ptr();
-	emitters.push_back(emitter);
+	emitters.insert(emitter->handle, emitter);
 
-	return handle;
+	return emitter->handle;
 }
 
 
@@ -409,11 +407,11 @@ void ParticleRenderer::buildEmitterGLData(ParticleEmitter& emitter)
 
 bool ParticleRenderer::updateEmitter(Handle handle, const ParticleEmitterSettings& settings)
 {
-	const auto res = handle_to_emitter.find(handle);
-	if(res == handle_to_emitter.end())
+	const auto res = emitters.find(handle);
+	if(res == emitters.end())
 		return false;
 
-	ParticleEmitter* const emitter = res->second;
+	ParticleEmitter* const emitter = res.getValue().ptr();
 
 	// num_particles is deliberately not applied: the state buffers and their VAOs were sized for the pool the emitter
 	// was built with, and resizing them would mean rebuilding all four VAOs and throwing away the live particles.
@@ -427,20 +425,12 @@ bool ParticleRenderer::updateEmitter(Handle handle, const ParticleEmitterSetting
 
 bool ParticleRenderer::removeEmitter(Handle handle)
 {
-	const auto res = handle_to_emitter.find(handle);
-	if(res == handle_to_emitter.end())
+	auto res = emitters.find(handle);
+	if(res == emitters.end())
 		return false;
 
-	ParticleEmitter* const emitter = res->second;
-	handle_to_emitter.erase(res);
-
-	for(size_t i=0; i<emitters.size(); ++i)
-		if(emitters[i].ptr() == emitter)
-		{
-			emitters_to_destroy.push_back(emitters[i]); // Its GL objects are deleted by the next think(), where the GL context is current.
-			emitters.erase(emitters.begin() + i);
-			break;
-		}
+	emitters_to_destroy.push_back(res.getValue()); // Its GL objects are deleted by the next think(), where the GL context is current.
+	emitters.erase(handle);
 
 	return true;
 }
@@ -448,23 +438,23 @@ bool ParticleRenderer::removeEmitter(Handle handle)
 
 void ParticleRenderer::removeAllEmitters()
 {
-	handle_to_emitter.clear();
-	emitters_to_destroy.insert(emitters_to_destroy.end(), emitters.begin(), emitters.end()); // Their GL objects are deleted by the next think(), where the GL context is current.
+	for(size_t i=0; i<emitters.vector.size(); ++i)
+		emitters_to_destroy.push_back(emitters.vector[i].value); // Their GL objects are deleted by the next think(), where the GL context is current.
 	emitters.clear();
 }
 
 
 bool ParticleRenderer::isValidHandle(Handle handle) const
 {
-	return handle_to_emitter.count(handle) != 0;
+	return emitters.contains(handle);
 }
 
 
 uint64 ParticleRenderer::numParticles() const
 {
 	uint64 num = 0;
-	for(size_t i=0; i<emitters.size(); ++i)
-		num += (uint64)emitters[i]->num_particles;
+	for(size_t i=0; i<emitters.vector.size(); ++i)
+		num += (uint64)emitters.vector[i].value->num_particles;
 	return num;
 }
 
@@ -493,9 +483,9 @@ void ParticleRenderer::think()
 	// Build shaders and the GL data of emitters added since the last think().  Done here rather than in addEmitter(),
 	// since addEmitter() may be called when the engine's GL context is not current, e.g. from a script event handler.
 	buildShadersIfNeeded();
-	for(size_t i=0; i<emitters.size(); ++i)
-		if(!emitters[i]->isGLDataBuilt())
-			buildEmitterGLData(*emitters[i]);
+	for(size_t i=0; i<emitters.vector.size(); ++i)
+		if(!emitters.vector[i].value->isGLDataBuilt())
+			buildEmitterGLData(*emitters.vector[i].value);
 
 	const float cur_time = opengl_engine->getCurrentTime();
 
@@ -524,9 +514,9 @@ void ParticleRenderer::think()
 	update_prog->useProgram();
 	glUniform1f(update_locs.timestep, dt);
 
-	for(size_t i=0; i<emitters.size(); ++i)
+	for(size_t i=0; i<emitters.vector.size(); ++i)
 	{
-		ParticleEmitter& emitter = *emitters[i];
+		ParticleEmitter& emitter = *emitters.vector[i].value;
 		const ParticleEmitterSettings& settings = emitter.settings;
 
 		glUniform3fv(update_locs.emitter_pos_ws, 1, settings.emitter_pos_ws.x);
@@ -564,13 +554,14 @@ void ParticleRenderer::think()
 
 	// Remove burst emitters whose particles have all died.  Simulated time rather than wall-clock time is what counts,
 	// so that a burst added while the shaders are still compiling isn't removed before it has been shown at all.
-	for(size_t i=0; i<emitters.size(); )
+	// erase() moves the last emitter into slot i, so i isn't advanced after one.
+	for(size_t i=0; i<emitters.vector.size(); )
 	{
-		const ParticleEmitter& emitter = *emitters[i];
+		const ParticleEmitter& emitter = *emitters.vector[i].value;
 		if(emitter.settings.burst && (emitter.simulated_time >= emitter.settings.max_life))
 		{
-			handle_to_emitter.erase(emitter.handle);
-			emitters.erase(emitters.begin() + i);
+			const Handle handle = emitter.handle; // A copy: erase() overwrites this slot, and with it the emitter, while still using the key.
+			emitters.erase(handle);
 		}
 		else
 			++i;
@@ -616,11 +607,12 @@ void ParticleRenderer::draw(const Matrix4f& view_matrix, const Matrix4f& proj_ma
 	// sparks behind smoke must be drawn before it, so that the smoke's "over" dims them, and sparks in front of it after.
 	// That's right for emitters whose particle clouds are separate, and can't be for ones that interpenetrate.  Particles
 	// within an emitter aren't ordered - see the comment on ParticleEmitterSettings.
-	sorted_emitters.resize(emitters.size());
-	for(size_t i=0; i<emitters.size(); ++i)
+	sorted_emitters.resize(emitters.vector.size());
+	for(size_t i=0; i<emitters.vector.size(); ++i)
 	{
-		sorted_emitters[i].view_z = (view_matrix * emitters[i]->settings.emitter_pos_ws)[2];
-		sorted_emitters[i].emitter = emitters[i].ptr();
+		const ParticleEmitter* emitter = emitters.vector[i].value.ptr();
+		sorted_emitters[i].view_z = (view_matrix * emitter->settings.emitter_pos_ws)[2];
+		sorted_emitters[i].emitter = emitter;
 	}
 	std::sort(sorted_emitters.begin(), sorted_emitters.end(), [](const EmitterDepth& a, const EmitterDepth& b) { return a.view_z < b.view_z; }); // Most negative z, so furthest away, first.
 

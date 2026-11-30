@@ -8,10 +8,11 @@ Copyright Glare Technologies Limited 2026 -
 
 #include "../graphics/colour3.h"
 #include "../maths/Vec4f.h"
+#include "../utils/FastIterMap.h"
 #include "../utils/MemAlloc.h"
 #include "../utils/Platform.h"
 #include "../utils/Reference.h"
-#include <map>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -204,9 +205,8 @@ private:
 
 	Reference<VBO> quad_vbo; // The 4 corners the draw pass instances.  Shared by every emitter.
 
-	std::vector<Reference<ParticleEmitter> > emitters;
+	glare::FastIterMap<Handle, Reference<ParticleEmitter>, std::hash<Handle>> emitters; // Iteration order changes when an emitter is removed.
 	std::vector<Reference<ParticleEmitter> > emitters_to_destroy; // Removed emitters, whose GL objects are deleted by the next think().
-	std::map<Handle, ParticleEmitter*> handle_to_emitter;
 	Handle next_handle;
 
 	// The emitters in back-to-front draw order, rebuilt by each draw().  A member so that it doesn't allocate every frame.
