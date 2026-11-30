@@ -15,7 +15,6 @@ Copyright Glare Technologies Limited 2025 -
 #include "TestUtils.h"
 #include "Timer.h"
 #include "Hasher.h"
-//#include "HashMapInsertOnly2.h"
 //#include "HashMap2.h"
 #include "HashMap3.h"
 #include "StringUtils.h"
@@ -74,34 +73,7 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 	std::vector<std::pair<std::string, double>> lookup_results;
 
 	// Test std::map
-	/*{
-		Timer timer;
-		std::map<int, int> m;
-
-		for(int i=0; i<N; ++i)
-		{
-			const int x = testdata[i];
-			m.insert(std::make_pair(x, x));
-		}
-
-		double elapsed = timer.elapsed();
-		printTimingResult("std::map insert", elapsed, N);
-
-		// Test lookup performance
-		timer.reset();
-		int num_present = 0;
-		for(int i=0; i<NUM_LOOKUPS; ++i)
-		{
-			const int x = testdata[i];
-			std::map<int, int>::const_iterator it = m.find(x);
-			if(it != m.end())
-				num_present++;
-		}
-
-		elapsed = timer.elapsed();
-		printTimingResult("std::map lookups", elapsed, N);
-		TestUtils::silentPrint(toString(num_present));
-	}*/
+	if(0)
 	{
 		double min_insert_elapsed = 1.0e10;
 		double min_lookup_elapsed = 1.0e10;
@@ -142,7 +114,8 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		TestUtils::silentPrint(toString(num_present));
 	}
 
-	
+	// Test std::unordered_map
+	if(0)
 	{
 		double min_insert_elapsed = 1.0e10;
 		double min_lookup_elapsed = 1.0e10;
@@ -185,41 +158,7 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		TestUtils::silentPrint(toString(num_present));
 	}
 	
-	// Test HashMapInsertOnly2
-#if 0
-	{
-		Timer timer;
-		HashMapInsertOnly2<int, int> m(std::numeric_limits<int>::max(), /*expected num items=*/do_reservation ? N : 0);
-
-		for(int i=0; i<N; ++i)
-		{
-			const int x = testdata[i];
-			m.insert(std::make_pair(x, x));
-		}
-
-		double elapsed = timer.elapsed();
-		printTimingResult("HashMapInsertOnly2 insert", elapsed, N);
-
-		// Test lookup performance
-		timer.reset();
-		int num_present = 0;
-		for(int i=0; i<NUM_LOOKUPS; ++i)
-		{
-			const int x = testdata[i];
-			HashMapInsertOnly2<int, int>::const_iterator it = m.find(x);
-			if(it != m.end())
-				num_present++;
-		}
-
-		elapsed = timer.elapsed();
-		printTimingResult("HashMapInsertOnly2 lookups", elapsed, N);
-		TestUtils::silentPrint(toString(num_present));
-	}
-#endif
-
-
-
-
+	// Test HashMap
 	{
 		double min_insert_elapsed = 1.0e10;
 		double min_lookup_elapsed = 1.0e10;
@@ -293,7 +232,6 @@ static void testHashMapPerf(const std::vector<int>& testdata, int N, int NUM_LOO
 		printVar(m.buckets_size);
 	}
 #endif
-
 
 	// Test HashMap3 (empty policy)
 	if(0)

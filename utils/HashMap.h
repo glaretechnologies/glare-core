@@ -250,8 +250,7 @@ public:
 			const size_t k = hashKey(buckets[j].first); // k = natural hash location of item in bucket j.
 			if((j > i) ? (k <= i || k > j) : (k <= i && k > j))
 			{
-				buckets[i] = buckets[j];
-				buckets[j].second = Value();
+				buckets[i] = std::move(buckets[j]);
 				i = j;
 			}
 		}
