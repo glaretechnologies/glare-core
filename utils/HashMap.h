@@ -209,7 +209,8 @@ public:
 				break;
 			/*
 			We are considering whether the item at location j can be moved to location i.
-			This is allowed if the natural hash location k of the item is <= i, before modulo.
+			The invariant is that the natural hash location (k) of the item at j is either j, or one of the locations to the left, mod N, such that
+			there are no empty buckets between k and j.
 
 			Two cases to handle here: case where j does not wrap relative to i (j > i):
 			Then acceptable ranges for k (natural hash location of j), such that j can be moved to location i:
@@ -222,9 +223,16 @@ public:
 			----------------|       |-----------
 			  k <= i                     k > j
 
+			Clearly for the natural hash locations k=0, 1, 2, 3, these are <= i, and according to the invariant, all buckets between k and i are full, so the item at j can be moved to i.
+			
+			Consider a location such as j + 2: Since the natural hash location (k) of j is always <= j (before modulo), i.e. j is always placed onto or to the right of its
+			natural hash location (before wrapping), then j must have wrapped all the way around from j+2.  Therefore according to the invariant,
+			all the buckets j+2, j+3, .. N-1, 0, 1, ...j are full, so all the buckets j+2, j+3, .. N-1, 0, 1, ...i are full.  Therefore j can be moved to i also.
+
+
 			Case where j does wrap relative to i (j < i):
 			Then acceptable ranges for k (natural hash location of j), such that j can be moved to location i:
-			basically k has to be <= i before the modulo.
+			k > j && k <= i
 
 			-------------------------------------
 			| c | d |   |   |   |   |   | a | b |
@@ -233,7 +241,9 @@ public:
 			        |-----------------------|
 			          k > j && k <= i
 
-			Note that the natural hash location of an item at j is always <= j (before modulo)
+			Similarly to earlier, consider k = j + 2.  Since the natural hash location (k) of j is always <= j (before modulo), i.e. j is always placed onto or to the right of its
+			natural hash location (before wrapping), then j must have wrapped all the way around from j+2.  Therefore according to the invariant,
+			all the buckets j+2, j+3, .. N-1, 0, 1, ...j are full, so all the buckets j+2, j+3, .. i are full.  Therefore j can be moved to i also.
 			*/
 			const size_t k = hashKey(buckets[j].first); // k = natural hash location of item in bucket j.
 			if((j > i) ? (k <= i || k > j) : (k <= i && k > j))
