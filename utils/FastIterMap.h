@@ -148,11 +148,10 @@ public:
 				vector[index] = std::move(vector[back_index]);
 
 				// Update map so that map[back_elem_key] points at new index.
-				const Key back_elem_key = vector[index].key;
-				key_info_map[back_elem_key] = index;
+				key_info_map[vector[index].key] = index;
 			}
 
-			key_info_map.erase(key);
+			key_info_map.erase(res); // The iterator res should still be valid, since the key_info_map[back_elem_key] update above is updating an existing entry, so shouldn't re-hash.
 			vector.pop_back();
 		}
 	}

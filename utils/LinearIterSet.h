@@ -6,7 +6,7 @@ Copyright Glare Technologies Limited 2023 -
 #pragma once
 
 
-#include "HashMap.h"
+#include "HashMap3.h"
 #include "Vector.h"
 
 
@@ -27,7 +27,7 @@ template <class T, class THasher>
 class LinearIterSet
 {
 public:
-	LinearIterSet(T empty_val) : map(empty_val) {}
+	LinearIterSet() : map(SentinelValueEmptyPolicy<T, size_t>(/*empty value=*/std::numeric_limits<size_t>::max())) {}
 
 	~LinearIterSet() {}
 
@@ -40,13 +40,10 @@ public:
 	// Returns true if inserted, false otherwise.
 	bool insert(const T& elem)
 	{
-		assert(elem != map.empty_key);
-
-		auto res = map.find(elem);
-		if(res == map.end())
+		const size_t index = vector.size();
+		const auto res = map.insert(std::make_pair(elem, index));
+		if(res.second) // If newly inserted:
 		{
-			const size_t index = vector.size();
-			map.insert(std::make_pair(elem, index));
 			vector.push_back(elem);
 			invariant();
 			return true;
@@ -58,8 +55,6 @@ public:
 	// Returns num elements removed (1 if removed, 0 otherwise)
 	size_t erase(const T& elem)
 	{
-		assert(elem != map.empty_key);
-
 		auto res = map.find(elem);
 		if(res != map.end())
 		{
@@ -68,12 +63,11 @@ public:
 			const size_t back_index = vector.size() - 1;
 			if(index != back_index) // No swap to do if the item is already at the back
 			{
-				const T back_elem = vector[back_index];
-				vector[index] = back_elem;
-				map[back_elem] = index; // Update map to index new location for the item
+				vector[index] = std::move(vector[back_index]);
+				map[vector[index]] = index; // Update map to index new location for the item
 			}
 
-			map.erase(elem);
+			map.erase(res); // The iterator res should still be valid, since the map[back_elem] update above is updating an existing entry, so shouldn't re-hash.
 			vector.pop_back();
 			invariant();
 			return 1;
@@ -111,7 +105,7 @@ public:
 	}
 
 
-	HashMap<T, size_t, THasher> map;
+	HashMap3<T, size_t, THasher, SentinelValueEmptyPolicy<T, size_t> > map;
 	js::Vector<T, 16> vector;
 };
 

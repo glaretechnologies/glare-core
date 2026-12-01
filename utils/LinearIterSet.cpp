@@ -41,12 +41,42 @@ void testLinearIterSetIteration(const LinearIterSet<T, HashType>& linear_iter_se
 }
 
 
+// Counts the reference count increments and decrements Reference makes on it, for testing how many a container does.
+static int64 test_ob_num_incs = 0;
+static int64 test_ob_num_decs = 0;
+
+class RefCountCountingTestOb
+{
+public:
+	RefCountCountingTestOb() : refcount(0) {}
+
+	void incRefCount() { refcount++; test_ob_num_incs++; }
+	int64 decRefCount() { test_ob_num_decs++; return refcount--; } // Returns the previous count, as Reference expects.
+	int64 getRefCount() const { return refcount; }
+
+	int64 refcount;
+};
+
+struct RefCountCountingTestObHash
+{
+	size_t operator() (const Reference<RefCountCountingTestOb>& ob) const { return (size_t)ob.ptr() >> 3; }
+};
+
+
+static void printAndResetRefCountOps(const char* op)
+{
+	conPrint(std::string(op) + ": " + toString(test_ob_num_incs) + " incs, " + toString(test_ob_num_decs) + " decs");
+	test_ob_num_incs = 0;
+	test_ob_num_decs = 0;
+}
+
+
 void testLinearIterSet()
 {
 	conPrint("glare::LinearIterSet()");
 
 	{
-		LinearIterSet<int, std::hash<int>> set(-1);
+		LinearIterSet<int, std::hash<int>> set;
 		std::set<int> ref_set;
 
 		testAssert(set.size() == 0);
@@ -91,6 +121,51 @@ void testLinearIterSet()
 
 		testAssert(set.size() == 0);
 		testLinearIterSetIteration(set, ref_set);
+	}
+
+
+	// Count the reference count changes made by inserting and erasing References.
+	{
+		Reference<RefCountCountingTestOb> a = new RefCountCountingTestOb();
+		Reference<RefCountCountingTestOb> b = new RefCountCountingTestOb();
+		{
+			LinearIterSet<Reference<RefCountCountingTestOb>, RefCountCountingTestObHash> set;
+			test_ob_num_incs = 0;
+			test_ob_num_decs = 0;
+
+			testAssert(set.insert(a));
+			printAndResetRefCountOps("insert a");
+			testAssert(a->getRefCount() == 3); // a, the map key and the vector element.
+
+			testAssert(!set.insert(a)); // Already present
+			printAndResetRefCountOps("insert a again");
+			testAssert(a->getRefCount() == 3);
+
+			testAssert(set.insert(b));
+			printAndResetRefCountOps("insert b");
+			testAssert(b->getRefCount() == 3);
+
+			testAssert(set.erase(a) == 1); // a is at index 0, so b is moved from the back into its slot.
+			printAndResetRefCountOps("erase a (not at back)");
+			testAssert(a->getRefCount() == 1);
+			testAssert(b->getRefCount() == 3);
+
+			testAssert(set.erase(b) == 1); // b is now at the back.
+			printAndResetRefCountOps("erase b (at back)");
+			testAssert(b->getRefCount() == 1);
+
+			testAssert(set.erase(a) == 0); // Not present
+			printAndResetRefCountOps("erase a again");
+			testAssert(a->getRefCount() == 1);
+
+			testAssert(set.insert(a));
+			testAssert(set.insert(b));
+			test_ob_num_incs = 0;
+			test_ob_num_decs = 0;
+		} // Destroy the set while it holds a and b.
+		printAndResetRefCountOps("destroy set holding a and b");
+		testAssert(a->getRefCount() == 1);
+		testAssert(b->getRefCount() == 1);
 	}
 
 
