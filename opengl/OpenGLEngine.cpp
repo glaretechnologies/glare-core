@@ -342,16 +342,6 @@ OverlayObject::OverlayObject()
 
 OpenGLScene::OpenGLScene(OpenGLEngine& engine)
 :	light_grid(/*cell_w=*/64.0, /*num buckets=*/1024, /*expected_num_items_per_bucket=*/4, /*empty key=*/NULL),
-	objects(NULL),
-	animated_objects(NULL),
-	transparent_objects(NULL),
-	alpha_blended_objects(NULL),
-	alpha_punch_through_objects(NULL),
-	splat_cloud_objects(NULL),
-	water_objects(NULL),
-	decal_objects(NULL),
-	always_visible_objects(NULL),
-	overlay_objects(NULL),
 	overlay_world_to_camera_space_matrix(Matrix4f::identity()),
 	collect_stats(true),
 	draw_overlay_objects(true),

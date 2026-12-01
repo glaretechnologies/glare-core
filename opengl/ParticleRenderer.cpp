@@ -103,8 +103,7 @@ ParticleEmitterSettings::ParticleEmitterSettings()
 ParticleRenderer::ParticleRenderer(OpenGLEngine& opengl_engine_)
 :	opengl_engine(&opengl_engine_),
 	uniform_locs_valid(false),
-	last_think_time(-1.f),
-	emitters(/*empty val=*/ParticleEmitterRef())
+	last_think_time(-1.f)
 {}
 
 
