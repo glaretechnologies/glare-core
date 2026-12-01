@@ -8,11 +8,11 @@ Copyright Glare Technologies Limited 2026 -
 
 #include "../graphics/colour3.h"
 #include "../maths/Vec4f.h"
-#include "../utils/FastIterMap.h"
+#include "../utils/LinearIterSet.h"
 #include "../utils/MemAlloc.h"
 #include "../utils/Platform.h"
+#include "../utils/RefCounted.h"
 #include "../utils/Reference.h"
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -21,7 +21,7 @@ class Matrix4f;
 class OpenGLEngine;
 class OpenGLProgram;
 class VBO;
-class ParticleEmitter; // Defined in ParticleRenderer.cpp - the GPU state of one registered emitter.
+class VAO;
 
 
 /*=====================================================================
@@ -72,8 +72,61 @@ struct ParticleEmitterSettings
 	//
 	// True for a one-shot burst, such as a firework explosion: every particle is born at once at the start, at age 0, and
 	// isn't respawned when it dies.  ParticleRenderer removes a burst emitter by itself once max_life has been simulated,
-	// at which point every particle is dead, so its handle becomes invalid then.
+	// at which point every particle is dead, and sets its removed flag.
 	bool burst;
+};
+
+
+/*=====================================================================
+ParticleEmitter
+---------------
+One registered emitter: its settings, and its GPU state, which is two state buffers that take turns being the
+simulation's source and destination, plus the VAOs that read them in each of the two roles.  See the ping-ponging
+comment on ParticleRenderer.
+
+Returned by ParticleRenderer::addEmitter().  Callers should only read settings and removed, and change the settings
+with ParticleRenderer::updateEmitter(); the other members belong to ParticleRenderer.
+=====================================================================*/
+class ParticleEmitter : public RefCounted
+{
+public:
+	GLARE_ALIGNED_16_NEW_DELETE // settings holds Vec4fs, which need 16-byte alignment.
+
+	ParticleEmitter();
+	~ParticleEmitter(); // Out of line, as VBO and VAO are only forward-declared here.
+
+	ParticleEmitterSettings settings;
+
+	// Set once the emitter has been removed from the renderer, by ParticleRenderer::removeEmitter() or removeAllEmitters(), or by
+	// the renderer itself for a finished burst.  A removed emitter is no longer simulated or drawn, and updateEmitter() ignores it.
+	bool removed;
+
+	//---------------------- Used by ParticleRenderer only ----------------------
+	int num_particles; // The pool size the state buffers were built with.
+
+	// Null until the first think() after the emitter was added, which is when they are built - see ParticleRenderer::addEmitter().
+	Reference<VBO> state_vbo[2];
+	Reference<VAO> update_vao[2]; // update_vao[i] reads state_vbo[i] as per-vertex attributes, for the simulation pass.
+	Reference<VAO> render_vao[2]; // render_vao[i] reads state_vbo[i] as per-instance attributes, alongside the shared quad VBO.
+
+	bool isGLDataBuilt() const { return state_vbo[0].nonNull(); }
+
+	int cur_state; // Index of the buffer holding the current state.  The simulation captures into the other one, then flips this.
+
+	float simulated_time; // Total timestep simulated so far, in s.  A burst emitter is removed once this reaches its max_life.
+
+private:
+	GLARE_DISABLE_COPY(ParticleEmitter);
+};
+typedef Reference<ParticleEmitter> ParticleEmitterRef;
+
+
+struct ParticleEmitterRefHash
+{
+	size_t operator() (const ParticleEmitterRef& emitter) const
+	{
+		return (size_t)emitter.ptr() >> 3; // Assuming 8-byte aligned, get rid of lower zero bits.
+	}
 };
 
 
@@ -81,7 +134,7 @@ struct ParticleEmitterSettings
 ParticleRenderer
 ----------------
 A simple GPU particle system.  Owned by OpenGLEngine - get at it with OpenGLEngine::getParticleRenderer().  Callers
-register an emitter with addEmitter() and keep the returned Handle to later change or remove it.
+register an emitter with addEmitter() and keep the returned ParticleEmitterRef to later change or remove it.
 
 Particle state lives only on the GPU.  Each frame the simulation pass runs the emitter's particles through
 particle_update_vert_shader.glsl and captures the results with transform feedback; the draw pass then reads that same
@@ -129,28 +182,23 @@ public:
 	ParticleRenderer(OpenGLEngine& opengl_engine);
 	~ParticleRenderer();
 
-	// Identifies a registered emitter.  Callers keep this to later change or remove it.
-	typedef uint64 Handle;
-	static const Handle invalid_handle = 0;
-
 	// Registers an emitter.  Makes no OpenGL calls, so can be called when the engine's GL context isn't current: the
 	// emitter's state buffers are allocated and seeded with its initial particles by the next think(), so it is first
 	// drawn in the frame after this call.  A continuous emitter's initial particles are at random points in their lives, so
 	// that it starts up already running rather than emitting its first full batch in one go.
 	//
 	// Throws glare::Exception if settings.num_particles is not positive.
-	Handle addEmitter(const ParticleEmitterSettings& settings);
+	ParticleEmitterRef addEmitter(const ParticleEmitterSettings& settings);
 
-	// Applies new settings to an existing emitter.  num_particles is ignored: the pool keeps the size it was built
-	// with.  Returns false if the handle isn't valid.
-	bool updateEmitter(Handle handle, const ParticleEmitterSettings& settings);
+	// Applies new settings to an emitter.  num_particles is ignored: the pool keeps the size it was built with.
+	// Does nothing and returns false if the emitter has been removed.
+	bool updateEmitter(ParticleEmitter& emitter, const ParticleEmitterSettings& settings);
 
-	// Remove emitters.  Like addEmitter(), these make no OpenGL calls: the emitters stop being drawn at once, and their
-	// GL objects are deleted by the next think().
-	bool removeEmitter(Handle handle);
-	void removeAllEmitters(); // Invalidates all outstanding handles.
-
-	bool isValidHandle(Handle handle) const;
+	// Remove emitters, and set their removed flags.  Like addEmitter(), these make no OpenGL calls: the emitters stop being drawn
+	// at once, and their GL objects are deleted by the next think(), unless a caller still holds a reference, in which case
+	// they are deleted when the last reference is dropped.
+	bool removeEmitter(const ParticleEmitterRef& emitter); // Returns false if the emitter had already been removed.
+	void removeAllEmitters();
 
 	size_t numEmitters() const { return emitters.size(); }
 	uint64 numParticles() const; // Total over all emitters.
@@ -205,9 +253,8 @@ private:
 
 	Reference<VBO> quad_vbo; // The 4 corners the draw pass instances.  Shared by every emitter.
 
-	glare::FastIterMap<Handle, Reference<ParticleEmitter>, std::hash<Handle>> emitters; // Iteration order changes when an emitter is removed.
-	std::vector<Reference<ParticleEmitter> > emitters_to_destroy; // Removed emitters, whose GL objects are deleted by the next think().
-	Handle next_handle;
+	glare::LinearIterSet<ParticleEmitterRef, ParticleEmitterRefHash> emitters; // Iteration order changes when an emitter is removed.
+	std::vector<ParticleEmitterRef> emitters_to_destroy; // Removed emitters, whose GL objects are deleted by the next think().
 
 	// The emitters in back-to-front draw order, rebuilt by each draw().  A member so that it doesn't allocate every frame.
 	struct EmitterDepth
