@@ -524,6 +524,102 @@ void testHashMap()
 		}
 	}
 
+	// Test erase(iterator)
+	{
+		HashMap<int, int> m(/*empty key=*/std::numeric_limits<int>::max());
+		m.insert(std::make_pair(1, 10));
+		m.insert(std::make_pair(2, 20));
+		m.insert(std::make_pair(3, 30));
+
+		m.erase(m.find(2));
+		testAssert(m.size() == 2);
+		testAssert(m.find(2) == m.end());
+		testAssert(m.find(1) != m.end() && m.find(1)->second == 10);
+		testAssert(m.find(3) != m.end() && m.find(3)->second == 30);
+		m.invariant();
+	}
+
+	// Test erase(iterator) with collisions, so that erase() moves items back into the hole.  With the identity hash and 32 buckets,
+	// keys 0, 32 and 64 all hash to bucket 0, so are in buckets 0, 1 and 2, and key 1 is displaced from bucket 1 to bucket 3.
+	{
+		HashMap<int, int, TestIdentityHashFunc> m(/*empty key=*/std::numeric_limits<int>::max());
+		m.insert(std::make_pair(0, 10));
+		m.insert(std::make_pair(32, 11));
+		m.insert(std::make_pair(64, 12));
+		m.insert(std::make_pair(1, 13));
+
+		m.erase(m.find(0));
+		testAssert(m.size() == 3);
+		testAssert(m.find(0) == m.end());
+		testAssert(m.find(32) != m.end() && m.find(32)->second == 11);
+		testAssert(m.find(64) != m.end() && m.find(64)->second == 12);
+		testAssert(m.find(1)  != m.end() && m.find(1)->second == 13);
+		m.invariant();
+
+		m.erase(m.find(64));
+		testAssert(m.size() == 2);
+		testAssert(m.find(64) == m.end());
+		testAssert(m.find(32) != m.end() && m.find(32)->second == 11);
+		testAssert(m.find(1)  != m.end() && m.find(1)->second == 13);
+		m.invariant();
+	}
+
+	// Test erase(iterator) where the probe run wraps around the end of the bucket array.  With the identity hash and 32 buckets,
+	// keys 31 and 63 hash to bucket 31, so 63 wraps around to bucket 0, and key 0 is displaced to bucket 1.  Erasing 31 should
+	// move 63 back to bucket 31 and 0 back to bucket 0.
+	{
+		HashMap<int, int, TestIdentityHashFunc> m(/*empty key=*/std::numeric_limits<int>::max());
+		m.insert(std::make_pair(31, 10));
+		m.insert(std::make_pair(63, 11));
+		m.insert(std::make_pair(0, 12));
+
+		m.erase(m.find(31));
+		testAssert(m.size() == 2);
+		testAssert(m.find(31) == m.end());
+		testAssert(m.find(63) != m.end() && m.find(63)->second == 11);
+		testAssert(m.find(0)  != m.end() && m.find(0)->second == 12);
+		testAssert(m.buckets[31].first == 63);
+		testAssert(m.buckets[0].first == 0);
+		testAssert(m.buckets[1].first == m.empty_key);
+		m.invariant();
+	}
+
+	// Test erase(iterator) with references, so we can check the erased element is destroyed and the others aren't.
+	{
+		Reference<HashMapTestClass> test_ob = new HashMapTestClass();
+		{
+			HashMap<int, Reference<HashMapTestClass> > m(/*empty key=*/std::numeric_limits<int>::max());
+			m.insert(std::make_pair(1, test_ob));
+			m.insert(std::make_pair(2, test_ob));
+			testAssert(test_ob->getRefCount() == 3);
+
+			m.erase(m.find(1));
+			testAssert(test_ob->getRefCount() == 2);
+			testAssert(m.find(2) != m.end() && m.find(2)->second.ptr() == test_ob.ptr());
+		}
+		testAssert(test_ob->getRefCount() == 1);
+	}
+
+	// Erase every element through begin().
+	{
+		HashMap<int, int> m(/*empty key=*/std::numeric_limits<int>::max());
+		for(int i=0; i<100; ++i)
+			m.insert(std::make_pair(i, 1000 + i));
+
+		size_t num_erased = 0;
+		while(!m.empty())
+		{
+			m.erase(m.begin());
+			num_erased++;
+			testAssert(m.size() == 100 - num_erased);
+		}
+		testAssert(num_erased == 100);
+		testAssert(m.begin() == m.end());
+		for(int i=0; i<100; ++i)
+			testAssert(m.find(i) == m.end());
+		m.invariant();
+	}
+
 	// Insert and erase a lot of elements a few times
 	{
 		
@@ -802,7 +898,7 @@ void testHashMap()
 		for(int t=0; t<10; ++t)
 		{
 			HashMap<int, int> m(/*empty key=*/std::numeric_limits<int>::max());
-			const int N = 1 << 16;
+			const int N = 1 << 18;
 			std::vector<bool> ref_inserted(1000, false);
 
 			for(int i=0; i<N; ++i)

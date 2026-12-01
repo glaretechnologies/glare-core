@@ -193,25 +193,13 @@ public:
 	// The basic idea here is instead of marking bucket i empty immediately, we will scan right, looking for objects that can be moved left to fill the empty slot.
 	// See https://en.wikipedia.org/wiki/Open_addressing and https://en.wikipedia.org/w/index.php?title=Hash_table&oldid=95275577
 	// This is also pretty much the same algorithm as 'Algorithm R (Deletion with linear probing)' in Section 6.4 of The Art of Computer Programming, Volume 3.
-	void erase(const Key& key)
+	void erase(iterator it)
 	{
-		assert(key != empty_key);
-		// Search for bucket item is in, or until we get to an empty bucket, which indicates the key is not in the map.
+		assert((it.map == this) && (it != end()));
+
 		// Bucket i is the bucket we will finally mark as empty.
-		size_t i = hashKey(key);
-		while(1)
-		{
-			if(buckets[i].first == empty_key)
-				return; // No such key in map.
-
-			if(buckets[i].first == key)
-				break;
-
-			// Else advance to next bucket, with wrap-around
-			i = (i + 1) & hash_mask;
-		}
-
-		assert(buckets[i].first == key);
+		size_t i = it.bucket - buckets;
+		assert(buckets[i].first != empty_key);
 
 		size_t j = i; // j = current probe index to right of i, i = the current slot we will make empty
 		while(1)
@@ -259,6 +247,27 @@ public:
 		buckets[i].second = Value();
 
 		num_items--;
+	}
+
+
+	void erase(const Key& key)
+	{
+		assert(key != empty_key);
+		// Search for bucket item is in, or until we get to an empty bucket, which indicates the key is not in the map.
+		size_t i = hashKey(key);
+		while(1)
+		{
+			if(buckets[i].first == empty_key)
+				return; // No such key in map.
+
+			if(buckets[i].first == key)
+				break;
+
+			// Else advance to next bucket, with wrap-around
+			i = (i + 1) & hash_mask;
+		}
+
+		erase(HashMapIterator<Key, Value, HashFunc>(this, buckets + i));
 	}
 
 	size_t count(const Key& k) const
