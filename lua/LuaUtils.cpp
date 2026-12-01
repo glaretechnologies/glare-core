@@ -11,6 +11,7 @@ Copyright Glare Technologies Limited 2024 -
 #include "../utils/ConPrint.h"
 #include "../utils/StringUtils.h"
 #include "../utils/RuntimeCheck.h"
+#include "../utils/Platform.h"
 #include "../maths/mathstypes.h"
 #include <lualib.h>
 #include <Luau/Common.h>
@@ -179,6 +180,12 @@ void LuaUtils::checkArgIsFunction(lua_State* state, int table_index)
 {
 	if(lua_type(state, /*index=*/table_index) != LUA_TFUNCTION)
 		throw glare::Exception("Argument " + toString(table_index) + " must be a function" + errorContextString(state));
+}
+
+
+GLARE_NO_INLINE void LuaUtils::throwWrongNumArgsException(lua_State* state, int num_args_required, int num_args)
+{
+	throw glare::Exception("Expected " + toString(num_args_required) + " arg(s) to function, got " + toString(num_args) + "." + errorContextString(state));
 }
 
 

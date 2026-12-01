@@ -63,6 +63,8 @@ public:
 
 	static void checkValueIsTable(lua_State* state, int index);
 	static void checkArgIsFunction(lua_State* state, int index);
+	static inline void checkNumArgs(lua_State* state, int num_args_required); // Throws glare::Exception if fewer than num_args_required args were passed to the C function being called.
+	[[noreturn]] static void throwWrongNumArgsException(lua_State* state, int num_args_required, int num_args);
 
 	static bool getBool(lua_State* state, int index);
 	static float getFloat(lua_State* state, int index);
@@ -112,4 +114,12 @@ void LuaUtils::setNumberAsTableField(lua_State* state, const char* field_key, do
 void LuaUtils::pushString(lua_State* state, const string_view s)
 {
 	lua_pushlstring(state, s.data(), s.size());
+}
+
+
+void LuaUtils::checkNumArgs(lua_State* state, int num_args_required)
+{
+	const int num_args = lua_gettop(state);
+	if(num_args < num_args_required)
+		throwWrongNumArgsException(state, num_args_required, num_args); // Keep the exception throwing code out-of-line.
 }
