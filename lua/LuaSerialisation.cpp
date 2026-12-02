@@ -97,7 +97,7 @@ static void serialiseTable(lua_State* state, int table_stack_index, int depth, c
 			lua_pop(state, 1); // pop UID
 		}
 		else
-			throw glare::Exception("metatable uid was not a number");
+			throw glare::Exception("Can't serialise a table with this metatable");
 
 		lua_pop(state, 1); // pop metatable off stack
 	}
