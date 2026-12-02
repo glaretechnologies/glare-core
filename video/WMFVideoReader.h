@@ -53,7 +53,15 @@ struct FormatInfo
 	bool			bt_709;     // Use the BT.709 YUV matrix (HD) rather than BT.601 (SD).
 	bool			full_range; // Luma uses the full 0-255 range rather than the usual 16-235.
 
-	FormatInfo() : im_width(0), im_height(0), /*internal_width(0), */top_down(0), stride_B(0), bt_709(true), full_range(false)
+	// Rotation the video should be displayed with, from the container (e.g. portrait phone videos).  0, 90, 180 or 270, counter-clockwise.
+	// Decoded frames are not rotated, im_width and im_height are the unrotated frame dimensions.
+	uint32			rotation_degrees;
+
+	bool isRotated90() const { return rotation_degrees == 90 || rotation_degrees == 270; }
+	uint32 displayWidth()  const { return isRotated90() ? im_height : im_width; }
+	uint32 displayHeight() const { return isRotated90() ? im_width : im_height; }
+
+	FormatInfo() : im_width(0), im_height(0), /*internal_width(0), */top_down(0), stride_B(0), bt_709(true), full_range(false), rotation_degrees(0)
 	{
 		SetRectEmpty(&rcPicture);
 	}

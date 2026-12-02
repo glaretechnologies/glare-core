@@ -329,6 +329,9 @@ static void configureVideoDecoder(IMFSourceReader* pReader, DWORD dwStreamIndex,
 	}
 
 	format_out = GetVideoFormat(pReader);
+
+	// The rotation is set by the media source on the native type.
+	format_out.rotation_degrees = MFGetAttributeUINT32(pNativeType.ptr, MF_MT_VIDEO_ROTATION, (UINT32)MFVideoRotationFormat_0);
 }
 
 
