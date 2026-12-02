@@ -24,7 +24,9 @@ out uint out_rng_state;
 
 uniform float timestep; // s
 uniform vec3 emitter_pos_ws;
-uniform float emit_radius; // Particles are born uniformly inside a ball of this radius around emitter_pos_ws.
+uniform float emit_radius; // Particles are born uniformly inside a ball of this radius around emitter_pos_ws, or the cube of this half-width if wrap is set.
+uniform int wrap; // 1 to keep particles inside the cube of half-width emit_radius around emitter_pos_ws, wrapping them around at its faces.  emit_radius > 0 if so.
+uniform float inv_wrap_width; // 1 / (2 emit_radius), if wrap is set.
 uniform vec3 initial_vel_ws;
 uniform float vel_spread; // Standard deviation of each component of the approximately Gaussian velocity offset.
 uniform vec3 accel_ws; // Gravity etc.
@@ -62,6 +64,23 @@ vec3 rngNextPointInUnitBall(inout uint state)
 }
 
 
+// A point drawn uniformly from the cube [-1, 1]^3.
+vec3 rngNextPointInUnitCube(inout uint state)
+{
+	float x = rngNextFloat(state) * 2.0 - 1.0;
+	float y = rngNextFloat(state) * 2.0 - 1.0;
+	float z = rngNextFloat(state) * 2.0 - 1.0;
+	return vec3(x, y, z);
+}
+
+
+// Wraps each component of v into [-width/2, width/2).
+vec3 wrapIntoBox(vec3 v, float width, float inv_width)
+{
+	return v - floor(v * inv_width + 0.5) * width;
+}
+
+
 // Approximately normally distributed, with mean 0 and standard deviation 1: the sum of 4 uniform randoms (Irwin-Hall),
 // centred and scaled.  Bounded to +-2 sqrt(3) (about 3.46 standard deviations), so there are no far outliers.
 float rngNextApproxGaussian(inout uint state)
@@ -88,7 +107,7 @@ void main()
 	{
 		// Respawn.  The particle carries its RNG stream across lives rather than being reseeded, so each particle walks
 		// a different part of the sequence and successive lives don't repeat.
-		pos = emitter_pos_ws + rngNextPointInUnitBall(rng_state) * emit_radius;
+		pos = emitter_pos_ws + ((wrap != 0) ? rngNextPointInUnitCube(rng_state) : rngNextPointInUnitBall(rng_state)) * emit_radius;
 
 		vec3 vel_offset = vec3(rngNextApproxGaussian(rng_state), rngNextApproxGaussian(rng_state), rngNextApproxGaussian(rng_state));
 		vel = initial_vel_ws + vel_offset * vel_spread;
@@ -105,6 +124,10 @@ void main()
 		// a frame gives us that stays stable where explicit Euler gains energy.
 		vel = (vel + accel_ws * timestep) * exp(-drag * timestep);
 		pos += vel * timestep;
+
+		// A particle that moved out of the cube, or that the cube moved away from, comes back in on the opposite side.
+		if(wrap != 0)
+			pos = emitter_pos_ws + wrapIntoBox(pos - emitter_pos_ws, 2.0 * emit_radius, inv_wrap_width);
 	}
 
 	out_position = pos;

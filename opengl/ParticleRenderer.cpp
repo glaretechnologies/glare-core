@@ -82,6 +82,7 @@ ParticleEmitterSettings::ParticleEmitterSettings()
 :	num_particles(4096),
 	emitter_pos_ws(0, 0, 0, 1),
 	emit_radius(0.1f),
+	wrap(false),
 	initial_vel_ws(0, 0, 2.f, 0),
 	vel_spread(0.5f),
 	accel_ws(0, 0, -9.81f, 0),
@@ -187,6 +188,8 @@ bool ParticleRenderer::getUniformLocationsIfNeeded()
 	update_locs.timestep        = update_prog->getUniformLocation("timestep");
 	update_locs.emitter_pos_ws  = update_prog->getUniformLocation("emitter_pos_ws");
 	update_locs.emit_radius     = update_prog->getUniformLocation("emit_radius");
+	update_locs.wrap            = update_prog->getUniformLocation("wrap");
+	update_locs.inv_wrap_width  = update_prog->getUniformLocation("inv_wrap_width");
 	update_locs.initial_vel_ws  = update_prog->getUniformLocation("initial_vel_ws");
 	update_locs.vel_spread      = update_prog->getUniformLocation("vel_spread");
 	update_locs.accel_ws        = update_prog->getUniformLocation("accel_ws");
@@ -220,6 +223,23 @@ static Vec4f pointInUnitBall(PCG32& rng)
 }
 
 
+// A point drawn uniformly from the cube [-1, 1]^3, with w = 0.  The same construction as rngNextPointInUnitCube() in particle_update_vert_shader.glsl.
+static Vec4f pointInUnitCube(PCG32& rng)
+{
+	const float x = rng.unitRandom() * 2 - 1;
+	const float y = rng.unitRandom() * 2 - 1;
+	const float z = rng.unitRandom() * 2 - 1;
+	return Vec4f(x, y, z, 0);
+}
+
+
+// Wraps the x, y and z components of v into [-width/2, width/2).  w stays 0 if it's 0.  The same as wrapIntoBox() in particle_update_vert_shader.glsl.
+static Vec4f wrapIntoBox(const Vec4f& v, float width, float inv_width)
+{
+	return v - floor(v * inv_width + Vec4f(0.5f)) * width;
+}
+
+
 // Approximately normally distributed, with mean 0 and standard deviation 1: the sum of 4 uniform randoms (Irwin-Hall),
 // centred and scaled.  Bounded to +-2 sqrt(3) (about 3.46 standard deviations).
 // The same construction as rngNextApproxGaussian() in particle_update_vert_shader.glsl.
@@ -239,12 +259,16 @@ static void makeInitialParticleState(const ParticleEmitterSettings& settings, js
 
 	PCG32 rng(/*initstate=*/1, /*initseq=*/1);
 
+	const bool wrap = settings.wrap && (settings.emit_radius > 0);
+	const float wrap_width = 2 * settings.emit_radius;
+	const float inv_wrap_width = wrap ? (1 / wrap_width) : 0.f;
+
 	for(int i=0; i<settings.num_particles; ++i)
 	{
 		uint8* const p = data_out.data() + (size_t)i * particle_stride_B;
 
-		// Spawn point uniform in a ball, velocity offset approximately Gaussian, matching what the shader does.
-		const Vec4f spawn_pos = settings.emitter_pos_ws + pointInUnitBall(rng) * settings.emit_radius;
+		// Spawn point uniform in a ball (or a cube if wrapping), velocity offset approximately Gaussian, matching what the shader does.
+		const Vec4f spawn_pos = settings.emitter_pos_ws + (wrap ? pointInUnitCube(rng) : pointInUnitBall(rng)) * settings.emit_radius;
 		const Vec4f vel_offset(approxGaussian(rng), approxGaussian(rng), approxGaussian(rng), 0);
 		const Vec4f vel = settings.initial_vel_ws + vel_offset * settings.vel_spread;
 
@@ -255,7 +279,9 @@ static void makeInitialParticleState(const ParticleEmitterSettings& settings, js
 		// Place the particle where it would have got to by this age under gravity alone.  Ignoring drag makes this an
 		// overestimate of the distance travelled, which only matters for the first lifetime: after that every particle
 		// has been through the shader's integration.
-		const Vec4f pos = spawn_pos + vel * age + settings.accel_ws * (0.5f * age * age);
+		Vec4f pos = spawn_pos + vel * age + settings.accel_ws * (0.5f * age * age);
+		if(wrap)
+			pos = settings.emitter_pos_ws + wrapIntoBox(pos - settings.emitter_pos_ws, wrap_width, inv_wrap_width); // pos - emitter_pos_ws has w = 0.
 
 		const float inv_total_life = 1.f / total_life;
 		const uint32 rng_state = rng.nextUInt();
@@ -493,6 +519,9 @@ void ParticleRenderer::think()
 
 		glUniform3fv(update_locs.emitter_pos_ws, 1, settings.emitter_pos_ws.x);
 		glUniform1f (update_locs.emit_radius,       settings.emit_radius);
+		const bool wrap = settings.wrap && (settings.emit_radius > 0); // A zero-width cube has no inverse width.
+		glUniform1i (update_locs.wrap,              wrap ? 1 : 0);
+		glUniform1f (update_locs.inv_wrap_width,    wrap ? (1 / (2 * settings.emit_radius)) : 0.f);
 		glUniform3fv(update_locs.initial_vel_ws, 1, settings.initial_vel_ws.x);
 		glUniform1f (update_locs.vel_spread,        settings.vel_spread);
 		glUniform3fv(update_locs.accel_ws,       1, settings.accel_ws.x);

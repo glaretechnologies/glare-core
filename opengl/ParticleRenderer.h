@@ -38,8 +38,13 @@ struct ParticleEmitterSettings
 
 	int num_particles; // The pool is fixed: a particle that dies is immediately reborn, so this is both the pool size and the number drawn.
 
-	Vec4f emitter_pos_ws; // Particles are born uniformly inside a ball of radius emit_radius around this point.
+	Vec4f emitter_pos_ws; // Particles are born uniformly inside a ball of radius emit_radius around this point, or a cube if wrap is set.
 	float emit_radius;
+
+	// If true, particles are born uniformly inside the cube of half-width emit_radius around emitter_pos_ws, and stay in it: a particle
+	// that leaves through one face comes back in through the opposite one.  For precipitation, which moves the emitter with the
+	// camera, so that the camera is always surrounded by particles however fast it moves.
+	bool wrap;
 
 	Vec4f initial_vel_ws; // m/s.  Each particle gets an approximately Gaussian random offset, with standard deviation vel_spread per component.
 	float vel_spread;
@@ -237,7 +242,7 @@ private:
 	// is later than when they were created.
 	struct UpdateProgLocs
 	{
-		int timestep, emitter_pos_ws, emit_radius, initial_vel_ws, vel_spread, accel_ws, drag, min_life, max_life, respawn;
+		int timestep, emitter_pos_ws, emit_radius, wrap, inv_wrap_width, initial_vel_ws, vel_spread, accel_ws, drag, min_life, max_life, respawn;
 	};
 	struct DrawProgLocs
 	{
