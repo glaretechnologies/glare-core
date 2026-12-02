@@ -1,5 +1,6 @@
 
-// Applies the half-resolution volumetric cloud buffer written by cloud_frag_shader.glsl to the scene colour.
+// Upsamples the half-resolution volumetric cloud buffer written by cloud_frag_shader.glsl, for blending into the scene colour with
+// colour = cloud.rgb + colour * cloud.a.  See OpenGLEngine::doVolumetricCloudPass().
 //
 // The upsample is depth-aware.  Each half-res pixel traced its ray for one particular full-res pixel - the one
 // at twice its coordinates - and stopped at whatever that pixel's depth was.  So a half-res pixel that stopped
@@ -8,7 +9,6 @@
 // four taps by how well its depth matches this pixel's keeps the cloud on the correct side of the edge.
 
 
-uniform sampler2D albedo_texture;	// Main colour buffer, full resolution.
 uniform sampler2D cloud_texture;	// Half resolution.  rgb = in-scattered radiance, a = transmittance.
 uniform sampler2D depth_tex;		// Main depth buffer, full resolution.
 
@@ -38,8 +38,6 @@ void main()
 	ivec2 half_res = textureSize(cloud_texture, /*mip level=*/0);
 	ivec2 px = ivec2(gl_FragCoord.xy);
 
-	vec4 scene_colour = texelFetch(albedo_texture, px, /*mip level=*/0);
-
 	highp float linear_dist = linearDistAtTexel(px);
 
 	// Position of this pixel in half-res texel-centre units, so that flooring gives the lower-left of the four
@@ -67,7 +65,5 @@ void main()
 		weight_sum += weight;
 	}
 
-	vec4 cloud = cloud_sum / weight_sum;
-
-	colour_out = vec4(scene_colour.rgb * cloud.a + cloud.rgb, scene_colour.a);
+	colour_out = cloud_sum / weight_sum; // rgb = in-scattered radiance, a = transmittance.
 }

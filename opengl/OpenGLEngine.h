@@ -804,13 +804,10 @@ public:
 	OpenGLTextureRef fog_colour_texture;
 
 	// The volumetric cloud raymarch runs at half resolution into cloud_texture (rgb = in-scattered radiance,
-	// a = transmittance), which is then upsampled onto the scene colour in cloud_composite_colour_texture.
+	// a = transmittance), which is then upsampled and blended into main_render_framebuffer.  See doVolumetricCloudPass().
 	// Only allocated when OpenGLEngineSettings::volumetric_clouds_support is set.
 	Reference<FrameBuffer> cloud_framebuffer;
 	OpenGLTextureRef cloud_texture;
-
-	Reference<FrameBuffer> cloud_composite_framebuffer;
-	OpenGLTextureRef cloud_composite_colour_texture;
 
 
 	Reference<FrameBuffer> outline_solid_framebuffer;
@@ -1469,6 +1466,7 @@ public:
 		GPUSection_AlphaPunchThroughObs,
 		GPUSection_Water,
 		GPUSection_Decals,
+		GPUSection_VolumetricClouds,
 		GPUSection_SplatClouds,
 		GPUSection_AlphaBlendedObs,
 		GPUSection_TransparentObs,
@@ -1476,7 +1474,6 @@ public:
 		GPUSection_Outlines,
 		GPUSection_DownsizeSetup,
 		GPUSection_OITCompositing,
-		GPUSection_VolumetricClouds,
 		GPUSection_Fog,
 		GPUSection_DOFBlur,
 		GPUSection_Bloom,
@@ -1700,7 +1697,7 @@ private:
 	void doOITCompositing();
 	void doDOFBlur(OpenGLTexture* colour_tex_input);
 	void doFogPostProcess(OpenGLTexture* colour_tex_input, const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
-	void doVolumetricCloudPass(OpenGLTexture* colour_tex_input);
+	void doVolumetricCloudPass();
 	void drawCloudEnvMap();
 	void doBloomPostProcess(OpenGLTexture* colour_tex_input);
 	void doFinalImaging(OpenGLTexture* colour_tex_input);

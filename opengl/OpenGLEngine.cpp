@@ -8659,17 +8659,6 @@ void OpenGLEngine::draw()
 				);
 				cur_scene->cloud_framebuffer = new FrameBuffer();
 				cur_scene->cloud_framebuffer->attachTexture(*cur_scene->cloud_texture, GL_COLOR_ATTACHMENT0);
-
-				cur_scene->cloud_composite_colour_texture = new OpenGLTexture(xres, yres, this,
-					ArrayRef<uint8>(), // data
-					col_buffer_format,
-					OpenGLTexture::Filtering_Nearest,
-					OpenGLTexture::Wrapping_Clamp,
-					false, // has_mipmaps
-					/*MSAA_samples=*/1
-				);
-				cur_scene->cloud_composite_framebuffer = new FrameBuffer();
-				cur_scene->cloud_composite_framebuffer->attachTexture(*cur_scene->cloud_composite_colour_texture, GL_COLOR_ATTACHMENT0);
 			}
 
 
@@ -8924,6 +8913,12 @@ void OpenGLEngine::draw()
 	//================= Draw decals =================
 	drawDecals(view_matrix, proj_matrix);
 
+	//================= Draw volumetric clouds =================
+	// The clouds are blended over the scene up to the depth in the depth buffer, so this comes after everything that writes depth, and before
+	// the splat clouds, alpha-blended objects, particles and transparent objects, which don't, so that those are drawn over the clouds.
+	if(cur_scene->render_to_main_render_framebuffer && volumetricCloudsEnabled() && cur_scene->cloud_framebuffer.nonNull())
+		doVolumetricCloudPass();
+
 	//================= Draw Gaussian splat clouds =================
 	// Before the alpha-blended objects, so that transparent props composite over splat captures, which are environment content.
 	drawSplatClouds(view_matrix, proj_matrix);
@@ -9086,11 +9081,10 @@ void OpenGLEngine::draw()
 
 		const bool do_DOF_blur = cur_scene->dof_blur_strength > 0;
 		const bool do_fog      = (cur_scene->fog_settings.layer_0_A > 0) || (cur_scene->fog_settings.layer_1_A > 0);
-		const bool do_clouds   = volumetricCloudsEnabled() && cur_scene->cloud_framebuffer.nonNull();
 
 		// Copy from renderbuffer to our framebuffer copy with textures bound (main_render_copy_framebuffer), so we can access the main buffer as a colour texture.
 		blitFrameBuffer(/*src_framebuffer=*/*cur_scene->main_render_framebuffer, /*dest_framebuffer=*/*cur_scene->main_render_copy_framebuffer,
-			/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/true, /*copy_buf0_depth=*/do_DOF_blur || do_fog || do_clouds); // We need the depth buffer when doing DOF blur, fog or clouds.
+			/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/true, /*copy_buf0_depth=*/do_DOF_blur || do_fog); // We need the depth buffer when doing DOF blur or fog.
 
 		/*
 		This is the case where we do both order-independent transparency (OIT) and DOF blur:
@@ -9130,15 +9124,6 @@ void OpenGLEngine::draw()
 			doOITCompositing();
 
 			current_colour_tex_input = cur_scene->pre_dof_colour_texture.ptr(); // doOITCompositing writes to pre_dof_colour_texture
-		}
-
-		//================= Draw volumetric clouds =================
-		// Before the fog, so that the fog attenuates the clouds along with everything else behind it.
-		if(do_clouds)
-		{
-			doVolumetricCloudPass(current_colour_tex_input);
-
-			current_colour_tex_input = cur_scene->cloud_composite_colour_texture.ptr(); // doVolumetricCloudPass() writes to cloud_composite_colour_texture
 		}
 
 		//================= Do fog post-process =================
@@ -9494,16 +9479,19 @@ void OpenGLEngine::drawCloudEnvMap()
 }
 
 
-// Raymarches the cloud layer into cloud_texture at half resolution, then upsamples it onto the scene colour.
-// Input: colour_tex_input
-// Output: cloud_composite_colour_texture
-void OpenGLEngine::doVolumetricCloudPass(OpenGLTexture* colour_tex_input)
+// Raymarches the cloud layer into cloud_texture at half resolution, up to the depth in the main depth buffer, then upsamples it and blends
+// it into main_render_framebuffer.
+void OpenGLEngine::doVolumetricCloudPass()
 {
 	DebugGroup debug_group("doVolumetricCloudPass()");
 	TracyGpuZone("doVolumetricCloudPass");
 
 	//----------------------------- Setup -----------------------------
 	this->cloud_settings_uniform_buf_ob->updateData(/*dest offset=*/0, &current_scene->cloud_settings, sizeof(CloudGPUSettings));
+
+	// Copy the depth buffer to main_depth_copy_texture, so the passes below can read it.
+	blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer,
+		/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/false, /*copy_buf0_depth=*/true);
 
 	glDepthMask(GL_FALSE); // Don't write to z-buffer, depth not needed.
 	glDisable(GL_DEPTH_TEST); // Don't depth test.
@@ -9530,20 +9518,27 @@ void OpenGLEngine::doVolumetricCloudPass(OpenGLTexture* colour_tex_input)
 		drawElementsBaseVertex(GL_TRIANGLES, (GLsizei)unit_quad_meshdata->batches[0].num_indices, unit_quad_meshdata->getIndexType(), (void*)unit_quad_meshdata->getBatch0IndicesTotalBufferOffset(), unit_quad_meshdata->vbo_handle.base_vertex);
 	}
 
-	//----------------------------- Upsample onto the scene colour -----------------------------
+	//----------------------------- Upsample and blend into the main render framebuffer -----------------------------
 	{
 		DebugGroup composite_debug_group("cloud composite");
 
-		current_scene->cloud_composite_framebuffer->bindForDrawing();
+		current_scene->main_render_framebuffer->bindForDrawing();
+		assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_renderbuffer->buffer_name);
+		current_scene->main_render_framebuffer->setSingleDrawBuffer(GL_COLOR_ATTACHMENT0); // Only write to the colour buffer, not the normal buffer.
 		glViewport(0, 0, current_scene->viewport_w, current_scene->viewport_h); // Restore viewport
+
+		// The shader outputs (in-scattered radiance, transmittance): colour = cloud radiance + colour * transmittance.  Leave the destination alpha alone.
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(/*srcRGB=*/GL_ONE, /*dstRGB=*/GL_SRC_ALPHA, /*srcAlpha=*/GL_ZERO, /*dstAlpha=*/GL_ONE);
 
 		cloud_composite_prog->useProgram();
 
-		bindTextureUnitToSampler(*colour_tex_input,                      /*texture_unit_index=*/MAIN_COLOUR_COPY_TEXTURE_UNIT_INDEX, cloud_composite_prog->albedo_texture_loc);
 		bindTextureUnitToSampler(*current_scene->main_depth_copy_texture,/*texture_unit_index=*/MAIN_DEPTH_COPY_TEXTURE_UNIT_INDEX,  cloud_composite_depth_tex_loc);
 		bindTextureUnitToSampler(*current_scene->cloud_texture,          /*texture_unit_index=*/CLOUD_TEXTURE_UNIT_INDEX,            cloud_composite_cloud_tex_loc);
 
 		drawElementsBaseVertex(GL_TRIANGLES, (GLsizei)unit_quad_meshdata->batches[0].num_indices, unit_quad_meshdata->getIndexType(), (void*)unit_quad_meshdata->getBatch0IndicesTotalBufferOffset(), unit_quad_meshdata->vbo_handle.base_vertex);
+
+		glDisable(GL_BLEND);
 	}
 
 	//----------------------------- Cleanup -----------------------------
@@ -9552,10 +9547,8 @@ void OpenGLEngine::doVolumetricCloudPass(OpenGLTexture* colour_tex_input)
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(GL_TRUE);
 
-	// Unbind textures from texture units to avoid feedback-loop errors.
-	unbindTextureFromTextureUnit(*colour_tex_input,                       /*texture_unit_index=*/MAIN_COLOUR_COPY_TEXTURE_UNIT_INDEX);
-	unbindTextureFromTextureUnit(*current_scene->main_depth_copy_texture, /*texture_unit_index=*/MAIN_DEPTH_COPY_TEXTURE_UNIT_INDEX);
-	unbindTextureFromTextureUnit(*current_scene->cloud_texture,           /*texture_unit_index=*/CLOUD_TEXTURE_UNIT_INDEX);
+	// main_depth_copy_texture stays bound to its unit: that's its standard binding, which the material programs drawn after this rely on.
+	unbindTextureFromTextureUnit(*current_scene->cloud_texture, /*texture_unit_index=*/CLOUD_TEXTURE_UNIT_INDEX);
 
 	endGPUSection(GPUSection_VolumetricClouds);
 }
