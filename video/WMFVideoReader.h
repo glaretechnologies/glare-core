@@ -169,7 +169,7 @@ private:
 	bool decode_to_d3d_tex;
 	bool async_mode;
 
-	bool stream_is_video[10];
+	std::vector<bool> stream_is_video; // Indexed by stream index
 
 	bool just_read_audio;
 	//VideoReaderCallback* reader_callback;

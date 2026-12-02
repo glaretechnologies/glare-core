@@ -413,7 +413,12 @@ static bool isStreamVideo(ComObHandle<IMFSourceReader>& reader, DWORD stream_ind
 		else if(major_type == MFMediaType_Video)
 			return true;
 		else
-			throw glare::Exception("Unknown majorType");
+		{
+			// Some other stream type, e.g. MFMediaType_Binary for timed metadata tracks in iPhone videos.
+			// Deselect it so we don't receive samples from it.
+			reader->SetStreamSelection(stream_index, FALSE);
+			return false;
+		}
 	}
 }
 
@@ -540,8 +545,17 @@ WMFVideoReader::WMFVideoReader(bool read_from_video_device_, bool just_read_audi
 	}
 
 	// Work out what streams we have on various indices
-	for(int i=0; i<10; ++i) // Bit of a hack going to 10.  TODO: work out how to get how many streams there are.
-		stream_is_video[i] = isStreamVideo(this->reader, i);
+	// Stream indices are contiguous from 0, GetStreamSelection returns MF_E_INVALIDSTREAMNUMBER past the last stream.
+	for(DWORD i=0; ; ++i)
+	{
+		BOOL selected;
+		hr = reader->GetStreamSelection(i, &selected);
+		if(hr == MF_E_INVALIDSTREAMNUMBER)
+			break;
+		throwOnError(hr);
+
+		stream_is_video.push_back(isStreamVideo(this->reader, i));
+	}
 
 
 	//NOTE: this code seems to have no effect
@@ -690,9 +704,9 @@ Reference<SampleInfo> WMFVideoReader::getAndLockNextSample(bool just_get_vid_sam
 	);
 	if(FAILED(hr))
 		throw glare::Exception("ReadSample failed: " + PlatformUtils::COMErrorString(hr));
-	if(streamIndex >= 10)
+	if(streamIndex >= stream_is_video.size())
 	{
-		conPrint("Error, got streamIndex >= 10");
+		conPrint("Error, got invalid streamIndex " + toString((uint64)streamIndex));
 		return NULL;
 	}
 	const bool is_vid = stream_is_video[streamIndex];
@@ -894,9 +908,9 @@ void WMFVideoReader::OnReadSample(
 	{
 		num_pending_reads--;
 
-		if(dwStreamIndex >= 10)
+		if(dwStreamIndex >= stream_is_video.size())
 		{
-			conPrint("Error, got dwStreamIndex >= 10");
+			conPrint("Error, got invalid dwStreamIndex " + toString((uint64)dwStreamIndex));
 			return;
 		}
 		const bool is_vid = stream_is_video[dwStreamIndex];
