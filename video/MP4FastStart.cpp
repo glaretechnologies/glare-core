@@ -6,6 +6,7 @@ Copyright Glare Technologies Limited 2026 -
 #include "MP4FastStart.h"
 
 
+#include "MP4BoxParser.h"
 #include "../utils/Exception.h"
 #include "../utils/FileUtils.h"
 #include "../utils/StringUtils.h"
@@ -17,90 +18,13 @@ namespace MP4FastStart
 {
 
 
-static inline uint32 makeFourCC(const char* s)
-{
-	return ((uint32)(uint8)s[0] << 24) | ((uint32)(uint8)s[1] << 16) | ((uint32)(uint8)s[2] << 8) | (uint32)(uint8)s[3];
-}
-
-
-static inline uint32 readBE32(const uint8* p)
-{
-	return ((uint32)p[0] << 24) | ((uint32)p[1] << 16) | ((uint32)p[2] << 8) | (uint32)p[3];
-}
-
-
-static inline uint64 readBE64(const uint8* p)
-{
-	return ((uint64)readBE32(p) << 32) | (uint64)readBE32(p + 4);
-}
-
-
-static inline void writeBE32(uint8* p, uint32 x)
-{
-	p[0] = (uint8)(x >> 24);
-	p[1] = (uint8)(x >> 16);
-	p[2] = (uint8)(x >> 8);
-	p[3] = (uint8)x;
-}
-
-
-static inline void writeBE64(uint8* p, uint64 x)
-{
-	writeBE32(p, (uint32)(x >> 32));
-	writeBE32(p + 4, (uint32)x);
-}
-
-
-struct Box
-{
-	uint64 offset; // Offset of the start of the box header
-	uint64 size; // Total size, including the header
-	uint64 header_size; // 8, or 16 if a 64-bit size is used
-	uint32 type;
-};
-
-
-// Parses the sequence of boxes in data[start, end).
-static void parseBoxes(const uint8* data, uint64 start, uint64 end, std::vector<Box>& boxes_out)
-{
-	boxes_out.clear();
-
-	uint64 pos = start;
-	while(pos < end)
-	{
-		if(end - pos < 8)
-			throw glare::Exception("MP4: truncated box header");
-
-		Box box;
-		box.offset = pos;
-		box.type = readBE32(data + pos + 4);
-
-		const uint32 size32 = readBE32(data + pos);
-		if(size32 == 1) // 64-bit size follows the type
-		{
-			if(end - pos < 16)
-				throw glare::Exception("MP4: truncated box header");
-			box.size = readBE64(data + pos + 8);
-			box.header_size = 16;
-		}
-		else if(size32 == 0) // Box extends to the end of the enclosing range
-		{
-			box.size = end - pos;
-			box.header_size = 8;
-		}
-		else
-		{
-			box.size = size32;
-			box.header_size = 8;
-		}
-
-		if(box.size < box.header_size || box.size > end - pos)
-			throw glare::Exception("MP4: invalid box size");
-
-		boxes_out.push_back(box);
-		pos += box.size;
-	}
-}
+using MP4BoxParser::makeFourCC;
+using MP4BoxParser::readBE32;
+using MP4BoxParser::readBE64;
+using MP4BoxParser::writeBE32;
+using MP4BoxParser::writeBE64;
+using MP4BoxParser::Box;
+using MP4BoxParser::parseBoxes;
 
 
 // Adjusts chunk offsets in the stco and co64 boxes in moov_data (a copy of the moov box).
@@ -312,10 +236,10 @@ static std::vector<uint32> getStcoOffsets(const std::vector<uint8>& file)
 	for(size_t i=0; i + 4 <= file.size(); ++i)
 		if(std::memcmp(file.data() + i, "stco", 4) == 0)
 		{
-			const uint32 num = MP4FastStart::readBE32(file.data() + i + 8);
+			const uint32 num = MP4BoxParser::readBE32(file.data() + i + 8);
 			std::vector<uint32> offsets;
 			for(uint32 z=0; z<num; ++z)
-				offsets.push_back(MP4FastStart::readBE32(file.data() + i + 12 + z * 4));
+				offsets.push_back(MP4BoxParser::readBE32(file.data() + i + 12 + z * 4));
 			return offsets;
 		}
 	failTest("stco not found");
