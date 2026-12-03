@@ -53,7 +53,7 @@ private:
 	Reference<CurrentTLSServerContextPointer> current_tls_context_ptr;
 
 	Mutex sock_mutex;
-	Reference<MySocket> m_sock;
+	Reference<MySocket> m_sock GUARDED_BY(sock_mutex);
 	glare::AtomicInt should_quit;
 };
 
