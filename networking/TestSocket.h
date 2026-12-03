@@ -27,12 +27,11 @@ public:
 	// Returns zero if connection was closed gracefully
 	size_t readSomeBytes(void* buffer, size_t max_num_bytes);
 
-	virtual void ungracefulShutdown() {}
-
-	virtual void waitForGracefulDisconnect() {}
 
 	virtual void startGracefulShutdown() {}
-
+	virtual void shutdownAndInterruptBlockingCalls() {}
+	virtual void shutdownAndClose() {}
+	virtual void waitForGracefulDisconnect() {}
 
 	virtual void setNoDelayEnabled(bool /*enabled*/) {} // NoDelay option is off by default.
 	virtual void enableTCPKeepAlive(float /*period*/) {}

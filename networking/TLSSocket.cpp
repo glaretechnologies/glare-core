@@ -190,7 +190,7 @@ TLSSocket::TLSSocket(MySocketRef plain_socket_, Reference<TLSContext> tls_contex
 
 TLSSocket::~TLSSocket()
 {
-	// If the socket has been closed in an ungracefulShutdown() call, tls_close hits an assert, so avoid that.
+	// If the socket has been closed in a shutdownAndClose() call, tls_close hits an assert, so avoid that.
 	if(plain_socket->socketHandleValid())
 	{
 		// "tls_close() closes a connection after use. Only the TLS layer will be shut down and the caller is responsible for closing the file descriptors" (https://sortix.org/man/man3/tls_close.3.html)
@@ -356,9 +356,21 @@ void TLSSocket::readTo(void* buffer, size_t readlen, FractionListener* frac)
 }
 
 
-void TLSSocket::ungracefulShutdown()
+void TLSSocket::startGracefulShutdown()
 {
-	plain_socket->ungracefulShutdown();
+	plain_socket->startGracefulShutdown();
+}
+
+
+void TLSSocket::shutdownAndInterruptBlockingCalls()
+{
+	plain_socket->shutdownAndInterruptBlockingCalls();
+}
+
+
+void TLSSocket::shutdownAndClose()
+{
+	plain_socket->shutdownAndClose();
 }
 
 
@@ -382,10 +394,7 @@ void TLSSocket::waitForGracefulDisconnect()
 }
 
 
-void TLSSocket::startGracefulShutdown()
-{
-	plain_socket->startGracefulShutdown();
-}
+
 
 
 void TLSSocket::writeInt32(int32 x)

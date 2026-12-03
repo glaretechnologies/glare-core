@@ -67,7 +67,10 @@ void WebListenerThread::doRun()
 
 		conPrint("WebListenerThread: Bound socket to port " + toString(listenport) + " successfully.");
 
-		m_sock = sock;
+		{
+			Lock lock(sock_mutex);
+			m_sock = sock;
+		}
 
 		int next_thread_id = 0;
 		
@@ -141,9 +144,14 @@ void WebListenerThread::kill()
 {
 	should_quit = 1;
 
-	MySocketRef sock = this->m_sock;
-	if(sock)
-		sock->ungracefulShutdown();
+	MySocketRef socket;
+	{
+		Lock lock(sock_mutex);
+		socket = m_sock;
+	}
+
+	if(socket)
+		socket->shutdownAndClose(); // Interrupts a blocked accept().  should_quit is already set, so the listener thread won't use the socket after accept() returns.
 }
 
 

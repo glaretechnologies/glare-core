@@ -25,12 +25,17 @@ class SocketInterface : public InStream, public OutStream, public ThreadSafeRefC
 public:
 	virtual ~SocketInterface();
 
-	// Calls shutdown on the socket, then closes the socket handle.
-	// This will cause the socket to return from any blocking calls.
-	virtual void ungracefulShutdown() = 0;
-
 	// Closes writing side of socket.  Tells sockets lib to send a FIN packet to the server.
 	virtual void startGracefulShutdown() = 0;
+
+	// Shuts down the socket, so that any blocking call on it in another thread returns, and any later call fails.
+	// Can be called from another thread.  Afterwards the owning thread must not use the socket except to destroy it, as on some
+	// platforms this also closes the socket handle.
+	virtual void shutdownAndInterruptBlockingCalls() = 0;
+
+	// Calls shutdown on the socket, closing both reading and writing sides of the socket, then closes the socket handle.
+	// This will cause the socket to return from any blocking calls.
+	virtual void shutdownAndClose() = 0;
 
 	// Wait for the other end to 'gracefully disconnect', e.g. wait for the other end to send a FIN packet.
 	// This allows the use of the 'Client Closes First' method from http://hea-www.harvard.edu/~fine/Tech/addrinuse.html

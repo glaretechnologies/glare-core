@@ -35,11 +35,12 @@ public:
 	// Returns zero if connection was closed gracefully
 	size_t readSomeBytes(void* buffer, size_t max_num_bytes) override;
 
-	virtual void ungracefulShutdown() override;
-
+	virtual void startGracefulShutdown() override;
+	virtual void shutdownAndInterruptBlockingCalls() override;
+	virtual void shutdownAndClose() override;
 	virtual void waitForGracefulDisconnect() override;
 
-	virtual void startGracefulShutdown() override;
+
 
 
 	virtual void setNoDelayEnabled(bool enabled) override {} // NoDelay option is on by default.

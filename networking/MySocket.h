@@ -95,17 +95,12 @@ public:
 
 	Reference<MySocket> acceptConnection(); // throws MySocketExcep
 
-	// Calls shutdown on the socket, then closes the socket handle.
-	// This will cause the socket to return from any blocking calls.
-	virtual void ungracefulShutdown();
 
-	// Wait for the other end to 'gracefully disconnect'
-	// This allows the use of the 'Client Closes First' method from http://hea-www.harvard.edu/~fine/Tech/addrinuse.html
-	// This is good because it allows the server to rebind to the same port without a long 30s wait on e.g. OS X.
-	// Before this is called, the protocol should have told the other end to disconnect in some way. (e.g. a disconnect message)
-	virtual void waitForGracefulDisconnect();
-
-	virtual void startGracefulShutdown();
+	virtual void startGracefulShutdown() override;
+	virtual void shutdownAndInterruptBlockingCalls() override;
+	virtual void shutdownAndClose() override;
+	virtual void waitForGracefulDisconnect() override;
+	
 
 	virtual IPAddress getOtherEndIPAddress() const { return otherend_ipaddr; }
 	virtual int getOtherEndPort() const { return otherend_port; }

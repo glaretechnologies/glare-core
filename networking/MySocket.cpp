@@ -469,7 +469,21 @@ void MySocket::startGracefulShutdown()
 }
 
 
-void MySocket::ungracefulShutdown()
+void MySocket::shutdownAndInterruptBlockingCalls()
+{
+#if defined(_WIN32) || defined(__APPLE__)
+	// On Windows and macOS, shutdown() doesn't interrupt a blocked accept() on a listening socket, but closing the socket does.
+	shutdownAndClose();
+#else
+	// On Linux, shutdown() interrupts blocked calls (recv() returns 0, send() fails with EPIPE, accept() fails with EINVAL).
+	// Not closing the socket handle means the owning thread can't end up using a handle that has been reused for another socket.
+	if(isSockHandleValid(sockethandle))
+		::shutdown(sockethandle, 2); // 2 == SHUT_RDWR
+#endif
+}
+
+
+void MySocket::shutdownAndClose()
 {
 	if(isSockHandleValid(sockethandle))
 	{

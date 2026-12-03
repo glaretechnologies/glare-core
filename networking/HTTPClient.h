@@ -8,6 +8,7 @@ Copyright Glare Technologies Limited 2024 -
 
 #include "SocketInterface.h"
 #include "../utils/Exception.h"
+#include "../utils/Mutex.h"
 #include <string>
 #include <vector>
 class URL;
@@ -104,12 +105,14 @@ public:
 private:
 	void connect(const std::string& protocol, const std::string& hostname, int port); // Port = -1 means use default port for protocol.
 	ResponseInfo doDownloadFile(const std::string& url, int num_redirects_done, StreamingDataHandler& response_data_handler); // Throws glare::Exception on failure.
+	void setSocket(SocketInterfaceRef socket);
 
 	size_t readUntilCRLF(size_t scan_start_index);
 	size_t readUntilCRLFCRLF(size_t scan_start_index);
 	ResponseInfo handleResponse(size_t request_header_size, RequestType request_type, const URL& request_url, int num_redirects_done, StreamingDataHandler& response_data_handler);
 	std::vector<uint8> socket_buffer;
 
+	Mutex socket_mutex; // Needs to be locked while the socket reference is set
 	SocketInterfaceRef socket;
 
 	std::string connected_scheme;

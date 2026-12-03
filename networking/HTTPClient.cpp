@@ -13,6 +13,7 @@ Copyright Glare Technologies Limited 2024 -
 #include "../utils/Exception.h"
 #include "../utils/RuntimeCheck.h"
 #include "../utils/OpenSSL.h"
+#include "../utils/Lock.h"
 #include "../maths/CheckedMaths.h"
 #include <tls.h>
 #include <cstring>
@@ -50,19 +51,19 @@ static void checkSchemeValid(const std::string& scheme)
 // Port = -1 means use default port for protocol.
 void HTTPClient::connect(const std::string& protocol, const std::string& hostname, int port)
 {
-	this->socket = nullptr;
+	setSocket(nullptr);
 	this->connected_scheme.clear();
 	this->connected_hostname.clear();
 	this->connected_port = -1;
 
 	if(test_socket)
-		this->socket = test_socket;
+		setSocket(test_socket);
 	else
 	{
 		if(protocol == "https")
 		{
 			MySocketRef plain_socket = new MySocket();
-			this->socket = plain_socket; // Store in this->socket so we can interrupt in kill() while connecting.
+			setSocket(plain_socket); // Store in this->socket so we can interrupt in kill() while connecting.
 			plain_socket->connect(hostname, (port == -1) ? 443 : port);
 			plain_socket->setTimeout(/*timeout (seconds)=*/60.0);
 
@@ -77,12 +78,12 @@ void HTTPClient::connect(const std::string& protocol, const std::string& hostnam
 				tls_config_insecure_noverifyname(client_tls_config.config);
 			}
 
-			this->socket = new TLSSocket(plain_socket, client_tls_config.config, hostname);
+			setSocket(new TLSSocket(plain_socket, client_tls_config.config, hostname));
 		}
 		else
 		{
 			// Assume http (non-TLS)
-			this->socket = new MySocket(hostname, (port == -1) ? 80 : port);
+			setSocket(new MySocket(hostname, (port == -1) ? 80 : port));
 
 			this->socket->setTimeout(/*timeout (seconds)=*/60.0);
 		}
@@ -99,7 +100,7 @@ void HTTPClient::connect(const std::string& protocol, const std::string& hostnam
 
 void HTTPClient::resetConnection()
 {
-	this->socket = NULL;
+	setSocket(NULL);
 	socket_buffer.clear();
 }
 
@@ -600,11 +601,22 @@ HTTPClient::ResponseInfo HTTPClient::doDownloadFile(const std::string& url, int 
 }
 
 
+void HTTPClient::setSocket(SocketInterfaceRef socket_)
+{
+	Lock lock(socket_mutex);
+	this->socket = socket_;
+}
+
+
 void HTTPClient::kill()
 {
-	SocketInterfaceRef socket_ = socket;
-	if(socket_.nonNull())
-		socket_->ungracefulShutdown();
+	SocketInterfaceRef socket_; 
+	{
+		Lock lock(socket_mutex);
+		socket_ = socket;
+	}
+	if(socket_)
+		socket_->shutdownAndClose();
 }
 
 

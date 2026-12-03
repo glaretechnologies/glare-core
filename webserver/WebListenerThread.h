@@ -10,6 +10,7 @@ Copyright Glare Technologies Limited 2021 -
 #include <Reference.h>
 #include <Platform.h>
 #include <ThreadManager.h>
+#include <Mutex.h>
 #include <AtomicInt.h>
 class PrintOutput;
 class ThreadMessageSink;
@@ -51,6 +52,7 @@ private:
 
 	Reference<CurrentTLSServerContextPointer> current_tls_context_ptr;
 
+	Mutex sock_mutex;
 	Reference<MySocket> m_sock;
 	glare::AtomicInt should_quit;
 };

@@ -247,12 +247,6 @@ void WebSocket::readTo(void* buffer, size_t readlen, FractionListener* frac)
 }
 
 
-void WebSocket::ungracefulShutdown()
-{
-	underlying_socket->ungracefulShutdown();
-}
-
-
 void WebSocket::waitForGracefulDisconnect()
 {
 	underlying_socket->waitForGracefulDisconnect();
@@ -262,6 +256,18 @@ void WebSocket::waitForGracefulDisconnect()
 void WebSocket::startGracefulShutdown()
 {
 	underlying_socket->startGracefulShutdown();
+}
+
+
+void WebSocket::shutdownAndInterruptBlockingCalls()
+{
+	underlying_socket->shutdownAndInterruptBlockingCalls();
+}
+
+
+void WebSocket::shutdownAndClose()
+{
+	underlying_socket->shutdownAndClose();
 }
 
 

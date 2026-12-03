@@ -129,7 +129,13 @@ size_t EmscriptenWebSocket::readSomeBytes(void* buffer, size_t max_num_bytes)
 }
 
 
-void EmscriptenWebSocket::ungracefulShutdown()
+void EmscriptenWebSocket::shutdownAndInterruptBlockingCalls()
+{
+	shutdownAndClose(); // Wakes up any threads suspended in readTo().
+}
+
+
+void EmscriptenWebSocket::shutdownAndClose()
 {
 	closing = 1;
 

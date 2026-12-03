@@ -28,10 +28,10 @@ public:
 	void clearRecordBuf();
 
 
-
-	virtual void ungracefulShutdown() override;
-	virtual void waitForGracefulDisconnect() override;
 	virtual void startGracefulShutdown() override;
+	virtual void shutdownAndInterruptBlockingCalls() override;
+	virtual void shutdownAndClose() override;
+	virtual void waitForGracefulDisconnect() override;
 
 	// Read 1 or more bytes from the socket, up to a maximum of max_num_bytes.  Returns number of bytes read.
 	// Returns zero if connection was closed gracefully

@@ -107,9 +107,21 @@ void RecordingSocket::readTo(void* buffer, size_t readlen, FractionListener* fra
 }
 
 
-void RecordingSocket::ungracefulShutdown()
+void RecordingSocket::startGracefulShutdown()
 {
-	underlying_socket->ungracefulShutdown();
+	underlying_socket->startGracefulShutdown();
+}
+
+
+void RecordingSocket::shutdownAndInterruptBlockingCalls()
+{
+	underlying_socket->shutdownAndInterruptBlockingCalls();
+}
+
+
+void RecordingSocket::shutdownAndClose()
+{
+	underlying_socket->shutdownAndClose();
 }
 
 
@@ -118,11 +130,6 @@ void RecordingSocket::waitForGracefulDisconnect()
 	underlying_socket->waitForGracefulDisconnect();
 }
 
-
-void RecordingSocket::startGracefulShutdown()
-{
-	underlying_socket->startGracefulShutdown();
-}
 
 
 void RecordingSocket::writeInt32(int32 x)

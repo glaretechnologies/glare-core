@@ -11,6 +11,7 @@ Copyright Glare Technologies Limited 2024 -
 #include <MyThread.h>
 #include <EventFD.h>
 #include <ThreadManager.h>
+#include <Mutex.h>
 #include <networking/SocketInterface.h>
 #include <AtomicInt.h>
 #include <set>
@@ -76,6 +77,7 @@ private:
 
 	int thread_id;
 	
+	Mutex socket_mutex;
 	Reference<SocketInterface> socket;
 	
 	std::vector<uint8> socket_buffer;

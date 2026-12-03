@@ -633,7 +633,7 @@ void SocketTests::test()
 		PlatformUtils::Sleep(500);
 
 		// Shutdown the client socket, which should unblock it from the read call.
-		client_thread->socket->ungracefulShutdown();
+		client_thread->socket->shutdownAndClose();
 
 		listener_thread->join();
 		client_thread->join();
@@ -655,7 +655,7 @@ void SocketTests::test()
 		PlatformUtils::Sleep(500);
 
 		// Shutdown the client socket, which should unblock it from the write call.
-		client_thread->socket->ungracefulShutdown();
+		client_thread->socket->shutdownAndClose();
 
 		listener_thread->join();
 		client_thread->join();
@@ -670,7 +670,7 @@ void SocketTests::test()
 		// We need to wait a little while, until the accept call has been started.
 		PlatformUtils::Sleep(500);
 
-		listener_thread->listener_sock->ungracefulShutdown();
+		listener_thread->listener_sock->shutdownAndClose();
 
 		listener_thread->join();
 	}
@@ -685,7 +685,7 @@ void SocketTests::test()
 		PlatformUtils::Sleep(500);
 
 		// Shutdown the client socket, which should unblock it from the read call.
-		client_thread->socket->ungracefulShutdown();
+		client_thread->socket->shutdownAndClose();
 
 		//listener_thread->join();
 		client_thread->join();
