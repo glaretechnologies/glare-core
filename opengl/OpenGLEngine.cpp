@@ -1657,6 +1657,15 @@ static Vec4f causticRightWS(const Vec4f& sun_dir)
 }
 
 
+// Horizontal direction normal to the sun direction, used as the 'right' axis of the shadow map basis.
+static Vec4f shadowMapRightWS(const Vec4f& sun_dir)
+{
+	const Vec4f right = crossProduct(Vec4f(0, 0, 1, 0), sun_dir);
+	const float right_len = right.length();
+	return (right_len > 1.0e-6f) ? (right * (1 / right_len)) : Vec4f(1, 0, 0, 0); // Any horizontal direction will do when the sun is straight up.
+}
+
+
 // See https://www.khronos.org/opengl/wiki/Program_Introspection#Uniforms_and_blocks
 static size_t getSizeOfUniformBlockInOpenGL(OpenGLProgramRef& prog, const char* block_name)
 {
@@ -9814,9 +9823,8 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 			calcCamFrustumVerts(near_dist, far_dist, frustum_verts_ws);
 
 			// Get a basis for our distance map, where k is the direction to the sun.
-			const Vec4f up(0, 0, 1, 0);
 			const Vec4f k = current_scene->sun_dir; // dir to sun
-			const Vec4f i = normalise(crossProduct(up, current_scene->sun_dir)); // right 
+			const Vec4f i = shadowMapRightWS(current_scene->sun_dir); // right
 			const Vec4f j = crossProduct(k, i); // up
 
 			assert(k.isUnitLength());
@@ -10135,9 +10143,8 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 				frustum_verts_ws[6] = vol_centre + Vec4f( w, w, h,0);
 				frustum_verts_ws[7] = vol_centre + Vec4f(-w, w, h,0);
 
-				const Vec4f up(0, 0, 1, 0);
 				const Vec4f k = current_scene->sun_dir;
-				const Vec4f i = normalise(crossProduct(up, current_scene->sun_dir)); // right 
+				const Vec4f i = shadowMapRightWS(current_scene->sun_dir); // right
 				const Vec4f j = crossProduct(k, i); // up
 
 				assert(k.isUnitLength());
