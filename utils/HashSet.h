@@ -254,6 +254,11 @@ public:
 		return (find(k) == end()) ? 0 : 1;
 	}
 
+	size_t contains(const Key& k) const
+	{
+		return find(k) != end();
+	}
+
 
 	// If key was already in set, returns iterator to existing item and false.
 	// If key was not already in set, inserts it, then returns iterator to new item and true.
@@ -308,6 +313,7 @@ public:
 	}
 
 	bool empty() const { return num_items == 0; }
+	bool nonEmpty() const { return num_items != 0; }
 
 	size_t size() const { return num_items; }
 
