@@ -20,6 +20,7 @@ Copyright Glare Technologies Limited 2026 -
 class Matrix4f;
 class OpenGLEngine;
 class OpenGLProgram;
+class OpenGLTexture;
 class VBO;
 class VAO;
 
@@ -35,6 +36,9 @@ struct ParticleEmitterSettings
 	GLARE_ALIGNED_16_NEW_DELETE // Holds Vec4fs, which need 16-byte alignment.
 
 	ParticleEmitterSettings();
+	~ParticleEmitterSettings();
+	ParticleEmitterSettings(const ParticleEmitterSettings& other);
+	ParticleEmitterSettings& operator = (const ParticleEmitterSettings& other);
 
 	int num_particles; // The pool is fixed: a particle that dies is immediately reborn, so this is both the pool size and the number drawn.
 
@@ -71,6 +75,10 @@ struct ParticleEmitterSettings
 	Colour3f start_albedo, end_albedo;
 	float start_alpha, end_alpha;
 	Colour3f start_emission, end_emission;
+
+	// If non-null, each particle is drawn as this texture on its billboard, instead of as a soft round blob.  The texture's alpha
+	// is the particle's coverage, and its RGB multiplies both the albedo and the emission.
+	Reference<OpenGLTexture> texture;
 
 	// False for a continuous emitter, whose particles respawn when they die, and which starts up already running, with
 	// its particles spread through their lives.
@@ -176,7 +184,7 @@ like other geometry.  So the draw program is built by the engine - see OpenGLEng
 Not handled:
  - sorting of occluding particles within an emitter, or between emitters whose particles interpenetrate.
  - collision with the scene, or lighting from local lights.
- - textured or animated particles: the shape is a procedural radial falloff.
+ - animated particles, or particles rotated individually: a textured particle is drawn upright on its billboard.
  - varying num_particles on an existing emitter - updateEmitter() keeps the pool it was built with.
 =====================================================================*/
 class ParticleRenderer
@@ -246,7 +254,7 @@ private:
 	};
 	struct DrawProgLocs
 	{
-		int view_matrix, proj_matrix, start_radius, end_radius, start_albedo_alpha, end_albedo_alpha, start_emission, end_emission;
+		int view_matrix, proj_matrix, start_radius, end_radius, start_albedo_alpha, end_albedo_alpha, start_emission, end_emission, use_texture;
 	};
 	UpdateProgLocs update_locs;
 	DrawProgLocs draw_locs;

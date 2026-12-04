@@ -23,6 +23,9 @@ uniform vec4 start_albedo_alpha; // Linear sRGB albedo, and opacity in w, at bir
 uniform vec4 end_albedo_alpha; // ... and at death.
 uniform vec3 start_emission; // Linear sRGB spectral radiance * 1.0e-9 - the same units as OpenGLMaterial emission_linear_rgb * emission_scale - at birth.
 uniform vec3 end_emission; // ... and at death.
+uniform int use_texture; // Non-zero if the particle is drawn as diffuse_tex, rather than as a round blob.
+
+uniform sampler2D diffuse_tex; // Linear sRGB colour, and coverage in alpha.  Only read when use_texture is non-zero.
 
 uniform sampler2DShadow dynamic_depth_tex;
 uniform sampler2DShadow static_depth_tex;
@@ -40,10 +43,22 @@ void main()
 	float falloff = max(0.0, 1.0 - r2);
 	falloff *= falloff;
 
+	// A textured particle takes its shape from the texture's alpha instead, and its RGB tints both albedo and emission.
+	// Image data is uploaded top row first, so the top row of the image is at texture coordinate t = 0 (no tex_matrix flip here, unlike materials).
+	// corner.y = 1 is the top of the billboard.
+	vec3 tex_col = vec3(1.0);
+	if(use_texture != 0)
+	{
+		vec4 texel = texture(diffuse_tex, vec2(0.5 + 0.5 * corner.x, 0.5 - 0.5 * corner.y));
+		tex_col = texel.rgb;
+		falloff = texel.a;
+	}
+
 	vec4 albedo_alpha = mix(start_albedo_alpha, end_albedo_alpha, age_frac);
+	albedo_alpha.xyz *= tex_col;
 	float alpha = albedo_alpha.w;
 
-	vec3 col = mix(start_emission, end_emission, age_frac); // Emission isn't scaled by opacity: a fully transparent particle still glows.
+	vec3 col = mix(start_emission, end_emission, age_frac) * tex_col; // Emission isn't scaled by opacity: a fully transparent particle still glows.
 
 	// age_frac is the same over the whole billboard, so this branch is too, and the texture lookups inside it have valid derivatives.
 	if(alpha > 0.0)

@@ -10,6 +10,7 @@ Copyright Glare Technologies Limited 2026 -
 #include "OpenGLEngine.h"
 #include "OpenGLProgram.h"
 #include "OpenGLShader.h"
+#include "OpenGLTexture.h"
 #include "VAO.h"
 #include "VBO.h"
 #include "../maths/Matrix4f.h"
@@ -99,6 +100,11 @@ ParticleEmitterSettings::ParticleEmitterSettings()
 	end_emission(0.f),
 	burst(false)
 {}
+
+
+ParticleEmitterSettings::~ParticleEmitterSettings() = default;
+ParticleEmitterSettings::ParticleEmitterSettings(const ParticleEmitterSettings& other) = default;
+ParticleEmitterSettings& ParticleEmitterSettings::operator = (const ParticleEmitterSettings& other) = default;
 
 
 ParticleRenderer::ParticleRenderer(OpenGLEngine& opengl_engine_)
@@ -206,6 +212,7 @@ bool ParticleRenderer::getUniformLocationsIfNeeded()
 	draw_locs.end_albedo_alpha   = draw_prog->getUniformLocation("end_albedo_alpha");
 	draw_locs.start_emission     = draw_prog->getUniformLocation("start_emission");
 	draw_locs.end_emission       = draw_prog->getUniformLocation("end_emission");
+	draw_locs.use_texture        = draw_prog->getUniformLocation("use_texture");
 
 	uniform_locs_valid = true;
 	return true;
@@ -582,6 +589,10 @@ void ParticleRenderer::drawEmitter(const ParticleEmitter& emitter)
 	glUniform4f (draw_locs.end_albedo_alpha,      settings.end_albedo.r,   settings.end_albedo.g,   settings.end_albedo.b,   settings.end_alpha);
 	glUniform3f (draw_locs.start_emission,        settings.start_emission.r, settings.start_emission.g, settings.start_emission.b);
 	glUniform3f (draw_locs.end_emission,          settings.end_emission.r,   settings.end_emission.g,   settings.end_emission.b);
+
+	if(settings.texture)
+		opengl_engine->bindParticleTexture(*settings.texture);
+	glUniform1i (draw_locs.use_texture,           settings.texture.nonNull() ? 1 : 0);
 
 	emitter.render_vao[emitter.cur_state]->bindVertexArray();
 	glDrawArraysInstanced(GL_TRIANGLE_STRIP, /*first=*/0, /*count=*/4, emitter.num_particles);

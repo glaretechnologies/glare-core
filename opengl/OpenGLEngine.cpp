@@ -7326,6 +7326,13 @@ void OpenGLEngine::doPostBuildForParticleDrawProgram(OpenGLProgramRef prog)
 }
 
 
+void OpenGLEngine::bindParticleTexture(const OpenGLTexture& texture)
+{
+	bindTextureToTextureUnit(texture, DIFFUSE_TEXTURE_UNIT_INDEX); // setStandardTextureUnitUniformsForProgram() in doPostBuildForParticleDrawProgram() points diffuse_tex at this unit.
+	invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+}
+
+
 // Draw a small sphere at each grid probe, shaded by looking that probe up in the direction of the sphere normal.
 // Called from draw() with the main render framebuffer bound, so the spheres get the scene's exposure.
 void OpenGLEngine::drawProbeDebugSpheres(const Matrix4f& view_matrix, const Matrix4f& proj_matrix)

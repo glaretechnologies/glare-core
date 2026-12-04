@@ -1732,6 +1732,9 @@ public:
 	// shadowing.  The uniform blocks and standard texture units are set up once linking has finished, which with parallel
 	// shader compilation is in a later frame.
 	OpenGLProgramRef buildParticleDrawProgram(const OpenGLProgramExtraArgs& extra_args);
+
+	// Binds a particle texture to the texture unit the particle draw program's diffuse_tex sampler reads.  Called by ParticleRenderer while drawing.
+	void bindParticleTexture(const OpenGLTexture& texture);
 private:
 	void doPostBuildForParticleDrawProgram(OpenGLProgramRef prog);
 	void drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matrix4f& proj_matrix);
