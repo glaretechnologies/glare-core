@@ -84,9 +84,13 @@ uint occlusionBitMask(float minHorizon, float maxHorizon)
 // https://graphics.stanford.edu/%7Eseander/bithacks.html#CountBitsSetParallel | license: public domain
 uint countSetBits(uint v)
 {
+#if __VERSION__ >= 400
+	return uint(bitCount(v));
+#else
 	v = v - ((v >> 1u) & 0x55555555u);
 	v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u);
 	return ((v + (v >> 4u) & 0xF0F0F0Fu) * 0x1010101u) >> 24u;
+#endif
 }
 
 
@@ -142,22 +146,38 @@ float reflectionLobeWidth(float roughness, float hit_dist, float surface_dist)
 
 void main()
 {
-	vec2 pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).xy;
-
-	// Read normal from normal texture
-	vec3 src_normal_cs = readNormalFromNormalTexture(texture_coords);
-
-	vec3 n = src_normal_cs; // View/camera space surface normal
-	vec3 p = viewSpaceFromScreenSpacePos(texture_coords); // View/camera space surface position
-	float no_ob_depth_threshold = near_clip_dist * 0.5e6; // Prepass clears depth so that empty pixels decode to ~near_clip_dist * 1e6 (see drawColourAndDepthPrePass()).
-	if(p.z < -no_ob_depth_threshold) // Don't do SSAO where no objects are drawn.
+	// Check raw depth first so empty prepass pixels (sky / beyond prepass distance) bail before fetching blue_noise_tex or normal_tex.
+	float origin_raw_depth = textureLod(depth_tex, texture_coords, 0.0).x;
+#if USE_REVERSE_Z
+	const float RAW_NO_OB_DEPTH_THRESHOLD = 2.0e-6; // Prepass clears depth so that empty pixels decode to ~near_clip_dist * 1e6, i.e. raw depth ~1e-6 (see drawColourAndDepthPrePass()).
+	if(origin_raw_depth < RAW_NO_OB_DEPTH_THRESHOLD) // Don't do SSAO where no objects are drawn.
 	{
 		irradiance_out = vec4(0.0, 0.0, 0.0, 1.0);
 		specular_spec_rad_out = vec4(0.0);
 		depth_normal_out = vec4(0.0, 0.0, 0.0, -1.0);
 		return;
 	}
-	depth_normal_out = vec4(n, min(-p.z, 65504.0)); // Clamp depth to the max half-float value, as the texture is half-float.
+	float origin_depth = near_clip_dist / origin_raw_depth;
+#else
+	float origin_depth = getDepthFromDepthTextureValue(near_clip_dist, origin_raw_depth);
+	float no_ob_depth_threshold = near_clip_dist * 0.5e6; // Prepass clears depth so that empty pixels decode to ~near_clip_dist * 1e6 (see drawColourAndDepthPrePass()).
+	if(origin_depth > no_ob_depth_threshold) // Don't do SSAO where no objects are drawn.
+	{
+		irradiance_out = vec4(0.0, 0.0, 0.0, 1.0);
+		specular_spec_rad_out = vec4(0.0);
+		depth_normal_out = vec4(0.0, 0.0, 0.0, -1.0);
+		return;
+	}
+#endif
+
+	vec2 pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).xy;
+
+	// Read normal from normal texture
+	vec3 src_normal_cs = readNormalFromNormalTexture(texture_coords);
+
+	vec3 n = src_normal_cs; // View/camera space surface normal
+	vec3 p = viewSpaceFromScreenSpacePosAndDepth(texture_coords, origin_depth); // View/camera space surface position
+	depth_normal_out = vec4(n, min(origin_depth, 65504.0)); // Clamp depth to the max half-float value, as the texture is half-float.
 
 	vec3 V = -normalize(p); // View vector: vector from 'fragment' position to camera in view/camera space
 	
@@ -240,56 +260,68 @@ void main()
 				if(!(pos_j_ss.x >= 0.0 && pos_j_ss.x <= 1.0 && pos_j_ss.y >= 0.0 && pos_j_ss.y <= 1.0))
 					break; // Walked off the screen.  The rest of the steps on this side would be off-screen too.
 			
-				float pos_j_depth = getDepthFromDepthTexture(pos_j_ss); // Get step_j depth.  depth := -pos_cs.z
+				float pos_j_raw_depth = textureLod(depth_tex, pos_j_ss, 0.0).x;
+#if USE_REVERSE_Z
+				if(pos_j_raw_depth < RAW_NO_OB_DEPTH_THRESHOLD) // If nothing was drawn at the step position in the pre-pass (the depth is the cleared value, e.g. the sky), it's not an occluder.
+					continue;
+				float pos_j_depth = near_clip_dist / pos_j_raw_depth;
+#else
+				float pos_j_depth = getDepthFromDepthTextureValue(near_clip_dist, pos_j_raw_depth); // Get step_j depth.  depth := -pos_cs.z
 				if(pos_j_depth > no_ob_depth_threshold) // If nothing was drawn at the step position in the pre-pass (the depth is the cleared value, e.g. the sky), it's not an occluder.
 					continue;
+#endif
 				vec3 pos_j = viewSpaceFromScreenSpacePosAndDepth(pos_j_ss, pos_j_depth); // get step_j position in camera/view space
 
-				vec3 back_pos_j = pos_j - V * thickness; // position of guessed 'backside' of step position in camera/view space
-
-				vec3 unit_p_to_pos_j      = normalize(pos_j      - p); // normalised vector from fragment position to step position, in view/camera space
-				float cos_norm_angle = dot(unit_p_to_pos_j, n);
-				if(cos_norm_angle > 0.01)
+				vec3 p_to_pos_j = pos_j - p;
+				float p_to_pos_j_dot_n = dot(p_to_pos_j, n);
+				if(p_to_pos_j_dot_n > 0.0)
 				{
-					vec3 unit_p_to_back_pos_j = normalize(back_pos_j - p); // normalised vector from fragment position to step back position, in view/camera space
-			
-					// Convert to angles in [0, pi], the angle between the surface and frag-to-step_j position
-					float V_p_p_j_angle =      fastApproxACos(dot(V, unit_p_to_pos_j)); // Angle between view vector and p to p_j.
-					float V_p_p_j_back_angle = fastApproxACos(dot(V, unit_p_to_back_pos_j)); // Angle between view vector and p to p_back_j.
-					float front_alpha = view_alpha + angle_add_sign * V_p_p_j_angle;
-					float back_alpha  = view_alpha + angle_add_sign * V_p_p_j_back_angle;
-
-					// Map from [0, pi] to [0, 1]
-					front_alpha = clamp(front_alpha * RECIP_PI, 0.0, 1.0);
-					back_alpha  = clamp(back_alpha  * RECIP_PI, 0.0, 1.0);
-
-					float min_alpha = min(front_alpha, back_alpha);
-					float max_alpha = max(front_alpha, back_alpha);
-
-					uint occlusion_mask = occlusionBitMask(min_alpha, max_alpha);
-					uint new_b_i = b_i | occlusion_mask;
-					uint bits_changed = new_b_i & ~b_i;
-					b_i  = new_b_i;
-
-					if((bits_changed != 0u))
+					float recip_p_to_pos_j_len = inversesqrt(dot(p_to_pos_j, p_to_pos_j));
+					float cos_norm_angle = p_to_pos_j_dot_n * recip_p_to_pos_j_len;
+					if(cos_norm_angle > 0.01)
 					{
-						vec3 n_j_vs = readNormalFromNormalTexture(pos_j_ss);
+						vec3 unit_p_to_pos_j      = p_to_pos_j * recip_p_to_pos_j_len; // normalised vector from fragment position to step position, in view/camera space
+						vec3 unit_p_to_back_pos_j = normalize(p_to_pos_j - V * thickness); // normalised vector from fragment position to step back position, in view/camera space
+			
+						// Convert to angles in [0, pi], the angle between the surface and frag-to-step_j position
+						float V_p_p_j_angle =      fastApproxACos(dot(V, unit_p_to_pos_j)); // Angle between view vector and p to p_j.
+						float V_p_p_j_back_angle = fastApproxACos(dot(V, unit_p_to_back_pos_j)); // Angle between view vector and p to p_back_j.
+						float front_alpha = view_alpha + angle_add_sign * V_p_p_j_angle;
+						float back_alpha  = view_alpha + angle_add_sign * V_p_p_j_back_angle;
 
-						float n_j_cos_theta = dot(n_j_vs, -unit_p_to_pos_j); // cosine of angle between surface normal at step position and vector from step position to p.
+						// Map from [0, pi] to [0, 1]
+						front_alpha = clamp(front_alpha * RECIP_PI, 0.0, 1.0);
+						back_alpha  = clamp(back_alpha  * RECIP_PI, 0.0, 1.0);
 
-						float sin_factor = sinForCos(cos_norm_angle);
+						float min_alpha = min(front_alpha, back_alpha);
+						float max_alpha = max(front_alpha, back_alpha);
 
-						float scalar_factors = cos_norm_angle * sin_factor * float(countSetBits(bits_changed));
-						uniform_irradiance += scalar_factors;
+						uint occlusion_mask = occlusionBitMask(min_alpha, max_alpha);
+						uint new_b_i = b_i | occlusion_mask;
+						uint bits_changed = new_b_i & ~b_i;
+						b_i  = new_b_i;
 
-						if(n_j_cos_theta > -0.3)
+						if((bits_changed != 0u))
 						{
-							vec3 tex_col = textureLod(diffuse_tex, pos_j_ss, 0.0).xyz;
-							const float MAX_TEX_COL_LEN = 2.0; // Clamp max contribution, otherwise we get fireflies near small, bright emissive surfaces.
-							if(dot(tex_col, tex_col) > square(MAX_TEX_COL_LEN))
-								tex_col *= MAX_TEX_COL_LEN / length(tex_col);
-							vec3 common_factors = scalar_factors * tex_col;
-							irradiance += common_factors;
+							vec3 n_j_vs = readNormalFromNormalTexture(pos_j_ss);
+
+							float n_j_cos_theta = dot(n_j_vs, -unit_p_to_pos_j); // cosine of angle between surface normal at step position and vector from step position to p.
+
+							float sin_factor = sinForCos(cos_norm_angle);
+
+							float scalar_factors = cos_norm_angle * sin_factor * float(countSetBits(bits_changed));
+							uniform_irradiance += scalar_factors;
+
+							if(n_j_cos_theta > -0.3)
+							{
+								vec3 tex_col = textureLod(diffuse_tex, pos_j_ss, 0.0).xyz;
+								const float MAX_TEX_COL_LEN = 2.0; // Clamp max contribution, otherwise we get fireflies near small, bright emissive surfaces.
+								float tex_col_len2 = dot(tex_col, tex_col);
+								if(tex_col_len2 > square(MAX_TEX_COL_LEN))
+									tex_col *= MAX_TEX_COL_LEN * inversesqrt(tex_col_len2);
+								vec3 common_factors = scalar_factors * tex_col;
+								irradiance += common_factors;
+							}
 						}
 					}
 				}
@@ -455,8 +487,6 @@ void main()
 	}
 
 
-	float final_roughness = textureLod(diffuse_tex, texture_coords, 0.0).w;
-
 	// Misses are left black.  The main pass looks up the env map for them itself, at full resolution with the normal-mapped normal, weighted by
 	// 1 - the blurred hit coverage.  See ssr_blur_pyramid_frag_shader.glsl and phong_frag_shader.glsl.
 
@@ -476,5 +506,11 @@ void main()
 
 	irradiance_out = vec4(irradiance, irradiance_scale);
 	// For a hit, w is the lobe width in texels, see reflectionLobeWidth().  w < 0 marks a miss.
-	specular_spec_rad_out = vec4(spec_refl_col, hit_something ? reflectionLobeWidth(final_roughness, hit_dist, /*surface_dist=*/length(p)) : -1.0);
+	if(hit_something)
+	{
+		float final_roughness = textureLod(diffuse_tex, texture_coords, 0.0).w;
+		specular_spec_rad_out = vec4(spec_refl_col, reflectionLobeWidth(final_roughness, hit_dist, /*surface_dist=*/length(p)));
+	}
+	else
+		specular_spec_rad_out = vec4(0.0, 0.0, 0.0, -1.0);
 }
