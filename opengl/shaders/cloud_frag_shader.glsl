@@ -122,6 +122,15 @@ void main()
 	highp float linear_depth = getDepthFromDepthTextureValue(near_clip_dist, depth_val); // defined in frag_utils.glsl
 	highp float scene_dist = min(max(0.01, linear_depth / -dir_cs.z), 1.0e9);
 
+	// Fast early-out for foreground geometry below the cloud base: skip blue_noise_tex fetch and sphere-shell quadratic solves.
+	highp float origin_z = mat_common_campos_ws.z;
+	if((origin_z < cloud_settings.bottom_z) &&
+		(origin_z + scene_dist * max(dir_ws.z, 0.0) + (scene_dist * scene_dist) * (0.5 / PLANET_RADIUS) < cloud_settings.bottom_z))
+	{
+		colour_out = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
+
 	float step_scale = 1.0;
 #endif
 
