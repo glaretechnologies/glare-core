@@ -38,32 +38,45 @@ void main()
 	ivec2 half_res = textureSize(cloud_texture, /*mip level=*/0);
 	ivec2 px = ivec2(gl_FragCoord.xy);
 
-	highp float linear_dist = linearDistAtTexel(px);
-
 	// Position of this pixel in half-res texel-centre units, so that flooring gives the lower-left of the four
 	// taps to blend between.
 	vec2 half_coords = (vec2(px) + vec2(0.5)) * 0.5 - vec2(0.5);
 	ivec2 base = ivec2(floor(half_coords));
 	vec2 frac = half_coords - vec2(base);
 
-	vec4 cloud_sum = vec4(0.0);
-	float weight_sum = 0.0;
-	for(int dy=0; dy<2; ++dy)
-	for(int dx=0; dx<2; ++dx)
-	{
-		ivec2 tap = clamp(base + ivec2(dx, dy), ivec2(0), half_res - ivec2(1));
+	ivec2 max_half = half_res - ivec2(1);
+	ivec2 tap00 = clamp(base,               ivec2(0), max_half);
+	ivec2 tap10 = clamp(base + ivec2(1, 0), ivec2(0), max_half);
+	ivec2 tap01 = clamp(base + ivec2(0, 1), ivec2(0), max_half);
+	ivec2 tap11 = clamp(base + ivec2(1, 1), ivec2(0), max_half);
 
-		float bilinear_weight = (dx != 0 ? frac.x : 1.0 - frac.x) * (dy != 0 ? frac.y : 1.0 - frac.y);
+	vec4 c00 = texelFetch(cloud_texture, tap00, /*mip level=*/0);
+	vec4 c10 = texelFetch(cloud_texture, tap10, /*mip level=*/0);
+	vec4 c01 = texelFetch(cloud_texture, tap01, /*mip level=*/0);
+	vec4 c11 = texelFetch(cloud_texture, tap11, /*mip level=*/0);
 
-		// The full-res texel this half-res pixel traced its ray for.
-		highp float tap_dist = linearDistAtTexel(min(tap * 2, full_res - ivec2(1)));
+	// If all 4 surrounding half-res taps have transmittance 1 (no cloud hit / occluded by foreground geometry),
+	// blending (0,0,0,1) is a no-op: discard to skip all 5 full-res depth fetches and 4x MSAA blend writes.
+	if(min(min(c00.a, c10.a), min(c01.a, c11.a)) >= 0.99999)
+		discard;
 
-		highp float relative_mismatch = abs(tap_dist - linear_dist) / max(min(tap_dist, linear_dist), 1.0);
-		float weight = bilinear_weight / (relative_mismatch + DEPTH_MISMATCH_TOLERANCE);
+	highp float linear_dist = linearDistAtTexel(px);
+	ivec2 max_full = full_res - ivec2(1);
 
-		cloud_sum += texelFetch(cloud_texture, tap, /*mip level=*/0) * weight;
-		weight_sum += weight;
-	}
+	float w00_b = (1.0 - frac.x) * (1.0 - frac.y);
+	float w10_b =        frac.x  * (1.0 - frac.y);
+	float w01_b = (1.0 - frac.x) *        frac.y;
+	float w11_b =        frac.x  *        frac.y;
 
-	colour_out = cloud_sum / weight_sum; // rgb = in-scattered radiance, a = transmittance.
+	highp float d00 = linearDistAtTexel(min(tap00 * 2, max_full));
+	highp float d10 = linearDistAtTexel(min(tap10 * 2, max_full));
+	highp float d01 = linearDistAtTexel(min(tap01 * 2, max_full));
+	highp float d11 = linearDistAtTexel(min(tap11 * 2, max_full));
+
+	float w00 = w00_b / (abs(d00 - linear_dist) / max(min(d00, linear_dist), 1.0) + DEPTH_MISMATCH_TOLERANCE);
+	float w10 = w10_b / (abs(d10 - linear_dist) / max(min(d10, linear_dist), 1.0) + DEPTH_MISMATCH_TOLERANCE);
+	float w01 = w01_b / (abs(d01 - linear_dist) / max(min(d01, linear_dist), 1.0) + DEPTH_MISMATCH_TOLERANCE);
+	float w11 = w11_b / (abs(d11 - linear_dist) / max(min(d11, linear_dist), 1.0) + DEPTH_MISMATCH_TOLERANCE);
+
+	colour_out = (c00 * w00 + c10 * w10 + c01 * w01 + c11 * w11) / (w00 + w10 + w01 + w11); // rgb = in-scattered radiance, a = transmittance.
 }
