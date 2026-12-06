@@ -64,15 +64,33 @@ void main()
 	}
 
 	vec3 centre_n_cs = centre_depth_normal.xyz;
-	vec3 centre_p_cs = camSpaceFromScreenSpacePos(pos, centre_depth); // View/camera space 'fragment' position
 
-	float V_dot_n = abs(dot(centre_n_cs, centre_p_cs)) / length(centre_p_cs);
+	// Compute V_dot_n = |dot(centre_n_cs, normalize(centre_p_cs))|.
+	// The camera-space position is:
+	//   centre_p_cs = camSpaceFromScreenSpacePos(pos, centre_depth)
+	//               = vec3((pos.x - 0.5) * centre_depth * w_over_l,
+	//                      (pos.y - 0.5) * centre_depth * h_over_l,
+	//                      -centre_depth)
+	//               = centre_depth * view_ray,
+	// where view_ray = vec3((pos.x - 0.5) * w_over_l, (pos.y - 0.5) * h_over_l, -1.0).
+	// Since centre_depth > 0, it cancels out when normalising:
+	//   |dot(centre_n_cs, centre_p_cs)| / length(centre_p_cs)
+	//     = (centre_depth * |dot(centre_n_cs, view_ray)|) / (centre_depth * length(view_ray))
+	//     = |dot(centre_n_cs, view_ray)| / length(view_ray).
+	vec3 view_ray = vec3((pos.x - 0.5) * w_over_l, (pos.y - 0.5) * h_over_l, -1.0);
+	float V_dot_n = abs(dot(centre_n_cs, view_ray)) * inversesqrt(dot(view_ray, view_ray));
 	float depth_thresh = 0.03 * centre_depth / max(0.05, V_dot_n);
 
 
-	const float radius = 5.0;
-	int r = int(ceil(radius)) - 1;
-	float radius_scale = 2.f / radius; // Mitchell-Netravali is non-zero on radius in [0, 2), this scales the distances to [0, 2).
+	// Precomputed mitchellNetravaliEval(k * (2.0 / 5.0)) for B=1, C=0, radius=5 (k = 0..4).
+	const int r = 4;
+	const float MN_WEIGHTS[5] = float[](
+		0.66666667, // k = 0 (x = 0.0)
+		0.53866667, // k = 1 (x = 0.4)
+		0.28266667, // k = 2 (x = 0.8)
+		0.08533333, // k = 3 (x = 1.2)
+		0.01066667  // k = 4 (x = 1.6)
+	);
 
 	vec4 val = vec4(0.0);
 	float sum_weight = 0.0;
@@ -86,7 +104,7 @@ void main()
 			vec4 depth_normal = texelFetch(depth_normal_tex, ivec2(x, y), /*mip level=*/0); // Taps where nothing was drawn have depth -1, so fail the depth similarity test below.
 			if((abs(depth_normal.w - centre_depth) < depth_thresh) && (dot(centre_n_cs, depth_normal.xyz) > 0.7)) // If depth and normal are similar:
 			{
-				float weight = mitchellNetravaliEval(float(abs(x - px_coords.x)) * radius_scale);
+				float weight = MN_WEIGHTS[abs(x - px_coords.x)];
 				val += texelFetch(albedo_texture, ivec2(x, y), /*mip level=*/0) * weight;
 				sum_weight += weight;
 			}
@@ -102,7 +120,7 @@ void main()
 			vec4 depth_normal = texelFetch(depth_normal_tex, ivec2(x, y), /*mip level=*/0); // Taps where nothing was drawn have depth -1, so fail the depth similarity test below.
 			if((abs(depth_normal.w - centre_depth) < depth_thresh) && (dot(centre_n_cs, depth_normal.xyz) > 0.7)) // If depth and normal are similar:
 			{
-				float weight = mitchellNetravaliEval(float(abs(y - px_coords.y)) * radius_scale);
+				float weight = MN_WEIGHTS[abs(y - px_coords.y)];
 				val += texelFetch(albedo_texture, ivec2(x, y), /*mip level=*/0) * weight;
 				sum_weight += weight;
 			}
