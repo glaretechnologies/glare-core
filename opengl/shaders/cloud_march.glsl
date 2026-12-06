@@ -86,7 +86,8 @@ highp vec2 solveQuadratic(highp float b, highp float c)
 float HG(float cos_theta, float g)
 {
 	float g2 = g * g;
-	return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cos_theta, 1.0e-4), 1.5));
+	float d = max(1.0 + g2 - 2.0 * g * cos_theta, 1.0e-4);
+	return (1.0 - g2) / (4.0 * PI * d * sqrt(d));
 }
 
 
@@ -96,7 +97,8 @@ float HG(float cos_theta, float g)
 float draine(float cos_theta, float g, float alpha)
 {
 	float g2 = g * g;
-	float denom = pow(max(1.0 + g2 - 2.0 * g * cos_theta, 1.0e-4), 1.5);
+	float d = max(1.0 + g2 - 2.0 * g * cos_theta, 1.0e-4);
+	float denom = d * sqrt(d);
 
 	return ((1.0 - g2) / (4.0 * PI)) * ((1.0 + alpha * cos_theta * cos_theta) / (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0)) / denom;
 }
@@ -268,6 +270,14 @@ vec4 raymarchClouds(highp vec3 origin_ws, highp vec3 dir_ws, highp float scene_d
 
 	float cos_theta = dot(sundir_ws.xyz, dir_ws);
 
+	// Precompute ray-constant multiple-scattering phase octaves, powder weight, and detail fade thresholds outside the march loop.
+	float phase0 = cloudPhase(cos_theta, 1.0);
+	float phase1 = cloudPhase(cos_theta, 0.5) * 0.5;
+	float phase2 = cloudPhase(cos_theta, 0.25) * 0.25;
+	float powder_weight = clamp(0.5 - 0.5 * cos_theta, 0.0, 1.0); // 1 looking away from the sun, 0 looking into it.
+	float fade_dist = max(cloud_settings.detail_fade_dist, 0.001);
+	vec3 feature_size = max(cloud_settings.detail_period * DETAIL_FEATURE_FRAC, vec3(0.001));
+
 	vec3 scattered_radiance = vec3(0.0);
 	float T = 1.0; // Transmittance from the camera to the current sample.
 
@@ -298,23 +308,31 @@ vec4 raymarchClouds(highp vec3 origin_ws, highp vec3 dir_ws, highp float scene_d
 			highp vec3 p_ws = origin_ws + p_rel;
 
 			coverage = cumulusCoverageLod(p_ws.xy, time, fbm_tex, small_step, cloud_settings.coverage_bias);
-			// Sparse regions carry shallow puffs; stronger weather grows taller clouds, with the slower
-			// regional field still varying their maximum height from one cloud bank to the next.
-			float regional_top = cumulusTopHeightFrac(p_ws.xy, time, fbm_tex, small_step);
-			cloud_top = mix(0.25, regional_top, smoothstep(0.0, 0.75, coverage));
+			if(coverage > 0.0)
+			{
+				// Sparse regions carry shallow puffs; stronger weather grows taller clouds, with the slower
+				// regional field still varying their maximum height from one cloud bank to the next.
+				float regional_top = cumulusTopHeightFrac(p_ws.xy, time, fbm_tex, small_step);
+				cloud_top = mix(0.25, regional_top, smoothstep(0.0, 0.75, coverage));
 
-			// Fade fine structure smoothly both with distance and as the march stops resolving its features.
-			// Past either limit we skip the texture fetch, but keep approximate average erosion.
-			float fade_dist = max(cloud_settings.detail_fade_dist, 0.001);
-			vec3 feature_size = max(cloud_settings.detail_period * DETAIL_FEATURE_FRAC, vec3(0.001));
-			vec3 detail_weight = (1.0 - smoothstep(fade_dist * 0.5, fade_dist, t)) *
-				(1.0 - smoothstep(feature_size * 0.5, feature_size, vec3(small_step)));
+				if(h < cloud_top)
+				{
+					// Fade fine structure smoothly both with distance and as the march stops resolving its features.
+					// Past either limit we skip the texture fetch, but keep approximate average erosion.
+					vec3 detail_weight = vec3(0.0);
+					if(!taking_big_steps)
+					{
+						detail_weight = (1.0 - smoothstep(fade_dist * 0.5, fade_dist, t)) *
+							(1.0 - smoothstep(feature_size * 0.5, feature_size, vec3(small_step)));
+					}
 
-			density = cloudDensity(p_ws, h, coverage, cloud_top, !taking_big_steps, detail_weight);
+					density = cloudDensity(p_ws, h, coverage, cloud_top, !taking_big_steps, detail_weight);
 
-			// Fade the layer out before the end of the march, so that the cap on march distance doesn't show
-			// up as a wall of cloud cut off in mid-air.
-			density *= 1.0 - smoothstep(cloud_settings.max_march_dist * 0.6, cloud_settings.max_march_dist, t);
+					// Fade the layer out before the end of the march, so that the cap on march distance doesn't show
+					// up as a wall of cloud cut off in mid-air.
+					density *= 1.0 - smoothstep(cloud_settings.max_march_dist * 0.6, cloud_settings.max_march_dist, t);
+				}
+			}
 		}
 
 		if(taking_big_steps)
@@ -344,12 +362,13 @@ vec4 raymarchClouds(highp vec3 origin_ws, highp vec3 dir_ws, highp float scene_d
 			// Coverage varies over kilometres, so it is sampled once here rather than at every light step.
 			float light_optical_depth = 0.0;
 			{
+				float dist_detail_fade = 1.0 - smoothstep(fade_dist * 0.5, fade_dist, t);
 				for(int j=0; j<NUM_LIGHT_STEPS; ++j)
 				{
 					// Short intervals near the sample resolve shadows from the eroded surface; longer
 					// intervals further away still cover the full light path with the same sample count.
-					float u0 = float(j) / float(NUM_LIGHT_STEPS);
-					float u1 = float(j + 1) / float(NUM_LIGHT_STEPS);
+					float u0 = float(j) * (1.0 / float(NUM_LIGHT_STEPS));
+					float u1 = float(j + 1) * (1.0 / float(NUM_LIGHT_STEPS));
 					float light_start = cloud_settings.light_march_dist * u0 * u0;
 					float light_end = cloud_settings.light_march_dist * u1 * u1;
 					float light_step = light_end - light_start;
@@ -359,10 +378,10 @@ vec4 raymarchClouds(highp vec3 origin_ws, highp vec3 dir_ws, highp float scene_d
 					float l_h = (l_altitude - cloud_settings.bottom_z) * inv_thickness;
 					if((l_h < 0.0) || (l_h > 1.0))
 						break; // Left the layer, so there is nothing further along the ray to occlude the sun.
+					if(l_h >= cloud_top)
+						continue; // Above the local cloud top, cloudTopGradient() is 0.
 
-					float fade_dist = max(cloud_settings.detail_fade_dist, 0.001);
-					vec3 feature_size = max(cloud_settings.detail_period * DETAIL_FEATURE_FRAC, vec3(0.001));
-					vec3 light_detail_weight = (1.0 - smoothstep(fade_dist * 0.5, fade_dist, t)) *
+					vec3 light_detail_weight = dist_detail_fade *
 						(1.0 - smoothstep(feature_size * 0.5, feature_size, vec3(light_step)));
 					float l_density = cloudDensity(origin_ws + lp_rel, l_h, coverage, cloud_top, /*do detail=*/true, light_detail_weight);
 
@@ -370,29 +389,16 @@ vec4 raymarchClouds(highp vec3 origin_ws, highp vec3 dir_ws, highp float scene_d
 				}
 			}
 
-			// Approximate multiple scattering with a few octaves of progressively cheaper-to-reach, more
-			// isotropic light (Wrenninge et al., "Oz: The Great and Volumetric").  Beer's law alone makes the
-			// interior of a cloud far too dark, because in reality light that has bounced a few times still
-			// gets there.
-			float sun_scatter = 0.0;
-			float octave_weight = 1.0, octave_extinction = 1.0, octave_eccentricity = 1.0;
-			for(int n=0; n<3; ++n)
-			{
-				sun_scatter += octave_weight * exp(-light_optical_depth * cloud_settings.density * octave_extinction) *
-					cloudPhase(cos_theta, octave_eccentricity);
-
-				octave_weight *= 0.5;
-				octave_extinction *= 0.5;
-				octave_eccentricity *= 0.5;
-			}
+			// Approximate multiple scattering with three octaves (weights 1, 0.5, 0.25; extinctions 1, 0.5, 0.25).
+			// Computing exp(-x/4) once and squaring gives exp(-x/2) and exp(-x) with a single exp().
+			float e2 = exp(-light_optical_depth * (cloud_settings.density * 0.25));
+			float e1 = e2 * e2;
+			float e0 = e1 * e1;
+			float sun_scatter = e0 * phase0 + e1 * phase1 + e2 * phase2;
 
 			// Powder term: just under a lit surface, light that scattered a short way in comes back out, so the
 			// edge of a cloud reads darker than Beer's law on its own would make it.
-			// It only applies when looking at the lit side of a cloud.  Applied to a backlit edge it would
-			// darken precisely the thin rim that the forward scattering above is there to make bright, which is
-			// the opposite of what a cloud in front of the sun does.
 			float powder = 1.0 - exp(-sigma_t * cloud_settings.powder_dist);
-			float powder_weight = clamp(0.5 - 0.5 * cos_theta, 0.0, 1.0); // 1 looking away from the sun, 0 looking into it.
 			powder = mix(1.0, powder, powder_weight);
 
 			// The three octaves above are a cheap stand-in for light that has bounced many times, and they fall
