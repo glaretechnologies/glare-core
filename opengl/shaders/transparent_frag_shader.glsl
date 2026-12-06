@@ -11,10 +11,6 @@ in vec3 cam_to_pos_ws;
 flat in ivec4 light_indices_0;
 flat in ivec4 light_indices_1;
 
-#if NUM_DEPTH_TEXTURES > 0
-in vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
-
 uniform sampler2DShadow dynamic_depth_tex;
 uniform sampler2DShadow static_depth_tex;
 uniform sampler2D specular_env_tex;
@@ -293,7 +289,7 @@ void main()
 		float spec_refl_fresnel = dielectricFresnelReflForIOR2(spec_refl_cos_theta);
 
 #if NUM_DEPTH_TEXTURES > 0
-		float sun_vis_factor = getShadowMappingSunVisFactorFast(shadow_tex_coords, dynamic_depth_tex, static_depth_tex, pos_cs);
+		float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pos_cs);
 #else
 		float sun_vis_factor = 1.0;
 #endif

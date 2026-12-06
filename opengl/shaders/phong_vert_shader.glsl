@@ -38,9 +38,6 @@ out vec3 pos_os;
 #endif
 out vec3 pos_ws; // Pass along so we can use with dFdx to compute use_normal_ws.
 out vec2 texture_coords;
-#if NUM_DEPTH_TEXTURES > 0
-out vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
 
 #if VERT_COLOURS
 out vec3 vert_colour;
@@ -232,11 +229,6 @@ void main()
 
 	//pos_cs = pos_cs_vec4.xyz;
 
-#if NUM_DEPTH_TEXTURES > 0
-	for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-		shadow_tex_coords[i] = (shadow_texture_matrix[i] * vec4(pos_ws, 1.0)).xyz;
-#endif
-
 #if VERT_TANGENTS
 	// Should the tangent w be the object-space tangent w or the world-space tangent w? GLTF spec is unclear.
 	tangent_ws = vec4(normalize((instance_matrix_in * vec4(tangent_in.xyz, 0.0)).xyz), tangent_in.w);
@@ -283,11 +275,6 @@ void main()
 	//pos_cs = pos_cs_vec4.xyz;
 
 	gl_Position = proj_matrix * pos_cs_vec4;
-
-#if NUM_DEPTH_TEXTURES > 0
-	for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-		shadow_tex_coords[i] = (shadow_texture_matrix[i] * vec4(pos_ws, 1.0)).xyz;
-#endif
 
 #endif // end if !INSTANCE_MATRICES
 

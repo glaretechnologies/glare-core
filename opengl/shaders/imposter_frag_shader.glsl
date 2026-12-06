@@ -6,9 +6,6 @@ in vec3 pos_ws;
 in vec2 texture_coords;
 in float imposter_rot;
 flat in vec3 imposter_col_factor;
-#if NUM_DEPTH_TEXTURES > 0
-in vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
 in vec3 cam_to_pos_ws;
 
 #if !USE_BINDLESS_TEXTURES
@@ -211,7 +208,7 @@ void main()
 
 	// Shadow mapping
 #if SHADOW_MAPPING
-	float sun_vis_factor = getShadowMappingSunVisFactor(shadow_tex_coords, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, sun_light_cos_theta_factor,
+	float sun_vis_factor = getShadowMappingSunVisFactor(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, sun_light_cos_theta_factor,
 		dynamic_cascade_bias_scales, static_cascade_bias_scales);
 #else
 	float sun_vis_factor = 1.0;

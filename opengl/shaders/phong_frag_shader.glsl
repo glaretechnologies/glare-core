@@ -6,9 +6,6 @@ in vec3 pos_os;
 #endif
 in vec3 pos_ws;
 in vec2 texture_coords;
-#if NUM_DEPTH_TEXTURES > 0
-in vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
 #if VERT_COLOURS
 in vec3 vert_colour;
 #endif
@@ -312,14 +309,11 @@ void main()
 
 	vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
 	vec3 cam_to_pos_ws = pos_ws - mat_common_campos_ws.xyz;
+	vec3 shadow_pos_ws = pos_ws;
 
 
 	// Note that this code updates use_texture_coords and unit_normal_ws.
 #if DECAL
-	#if NUM_DEPTH_TEXTURES > 0
-	vec3 decal_shadow_tex_coords[NUM_DEPTH_TEXTURES];
-	#endif
-
 	{
 		// Compute world-space position and normal of existing fragment based on normal and depth buffer.
 
@@ -356,11 +350,7 @@ void main()
 
 		unit_normal_ws = src_normal_ws;
 		pos_cs.z = -depth; // Update pos_cs (used for shadow mapping)
-
-		#if NUM_DEPTH_TEXTURES > 0
-		for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-			decal_shadow_tex_coords[i] = (frag_shadow_texture_matrix[i] * vec4(src_pos_ws, 1.0)).xyz;
-		#endif
+		shadow_pos_ws = src_pos_ws;
 	}
 #endif
 
@@ -584,48 +574,31 @@ void main()
 	vec2 mask_coords = main_tex_coords + vec2(0.5 + 0.5 / 1024.0, 0.5 + 0.5 / 1024.0);
 	vec4 mask = texture(DIFFUSE_TEX, mask_coords);
 	
-	//vec2 detail_map_0_uvs = main_tex_coords * (8.0 * 1024.0 / 8.0);
-	vec2 detail_map_1_uvs = main_tex_coords * (8.0 * 1024.0 / 4.0);
-	vec2 detail_map_2_uvs = main_tex_coords * (8.0 * 1024.0 / 4.0);
-
-	vec4 detail_0_texval = vec4(0.f);
-	vec4 detail_1_texval = vec4(0.f);
-	vec4 detail_2_texval = vec4(0.f);
-	//if(mask.x > 0.0)
-		// detail_0_texval =  texture(detail_tex_0, detail_map_0_uvs); // Rock
-	//if(mask.y > 0.0)
-		detail_1_texval =  texture(detail_tex_1, detail_map_1_uvs); // Sediment
-	//if(mask.z > 0.0)
-		detail_2_texval =  texture(detail_tex_2, detail_map_2_uvs);  // CRASH!!!!  detail_tex_2 crashes!   // vegetation
-
-	//float rock_heightmap_val = texture(detail_heightmap_0, detail_map_0_uvs).x;
+	vec2 detail_map_uvs = main_tex_coords * (8.0 * 1024.0 / 4.0);
+	vec2 detail_map_uvs_dx = dFdx(detail_map_uvs);
+	vec2 detail_map_uvs_dy = dFdy(detail_map_uvs);
 
 	float non_beach_factor = smoothstep(water_level_z + 0.0, water_level_z + 2.0, pos_ws.z);
 	float beach_factor = 1.0 - non_beach_factor;
 
-	float rock_weight = 0.0; // Disable any rock for now.
-	//float rock_weight_env = smoothstep(0.2, 0.6, mask.x + fbmMix(detail_map_2_uvs * 0.2) * 0.2);
-	//float rock_height = rock_heightmap_val * rock_weight_env;
-	//float rock_weight = (rock_height > 0.1/*|| unit_normal_ws.z <  0.5*/) ? 1.f : 0.f;
+	// Vegetation as a fraction of (vegetation + sediment): strictly 0 or 1.
+	// fbmMix() is in [-1.5, 1.5], so fbmMix()*0.3 + 0.5 + beach_factor >= 0.05; skip fbmMix() when mask.z cannot exceed it.
+	float veg_frac = 0.0;
+	if(mask.z > 0.05 + beach_factor)
+	{
+		vec2 fbm_uvs = detail_map_uvs * 0.2;
+		float fbm_val =
+			(textureGrad(fbm_tex, fbm_uvs, detail_map_uvs_dx * 0.2, detail_map_uvs_dy * 0.2).x - 0.5) * 2.f +
+			(textureGrad(fbm_tex, rot(fbm_uvs * 2.0), rot(detail_map_uvs_dx * 0.4), rot(detail_map_uvs_dy * 0.4)).x - 0.5);
+		veg_frac = (mask.z > fbm_val * 0.3 + 0.5 + beach_factor) ? 1.0 : 0.0;
+	}
 
-	//float veg_frac = mask.z > texture(fbm_tex, detail_map_2_uvs).x ? 1.0 : 0.0;
-	// Vegetation as a fraction of (vegetation + sediment)
-	float veg_frac = ((mask.z > fbmMix(detail_map_2_uvs * 0.2, fbm_tex) * 0.3 + 0.5 + beach_factor) ? 1.0 : 0.0);
+	float sed_weight = 1.0 - veg_frac;
 
-	float sed_weight = (1.0 - rock_weight) * (1.0 - veg_frac); // (mask.y / (mask.y + mask.z));
-	float veg_weight = (1.0 - rock_weight) * veg_frac; // (mask.z / (mask.y + mask.z));
-
-	//float col_variation_amt = 0.1;
-	//vec4 colour_variation_factor = vec4(
-	//	1.0 + fbmMix(detail_map_2_uvs * 0.026546) * col_variation_amt, 
-	//	1.0 + fbmMix(detail_map_2_uvs * 0.016546) * col_variation_amt, 
-	//	1.0,
-	//	1.0);
-
-	vec4 texcol = vec4(0.f);
-	//texcol += detail_0_texval * rock_weight;
-	texcol += detail_1_texval * sed_weight;
-	texcol += detail_2_texval * veg_weight; // TEMP disabled colour variation.    * colour_variation_factor * veg_weight;
+	// Only fetch whichever of sediment (detail_tex_1) or vegetation (detail_tex_2) is actually selected.
+	vec4 texcol = (veg_frac > 0.5)
+		? textureGrad(detail_tex_2, detail_map_uvs, detail_map_uvs_dx, detail_map_uvs_dy)
+		: textureGrad(detail_tex_1, detail_map_uvs, detail_map_uvs_dx, detail_map_uvs_dy);
 	texcol.w = 1.0;
 
 	if((mat_common_flags & DRAW_WATER_FLAG) != 0)
@@ -722,10 +695,10 @@ void main()
 		{
 			vec2 seabed_dpdx = dFdx(pos_ws.xy);
 			vec2 seabed_dpdy = dFdy(pos_ws.xy);
-			float seabed_lod_base = log2(max(length(seabed_dpdx), length(seabed_dpdy)) * float(textureSize(fbm_tex, 0).x)); // Mip level for a texture coordinate scale of 1.
 			float seabed_depth = water_level_z - pos_ws.z;
 			if((seabed_depth > 1.2) && (seabed_depth < 14.0))
 			{
+				float seabed_lod_base = log2(max(length(seabed_dpdx), length(seabed_dpdy)) * float(textureSize(fbm_tex, 0).x)); // Mip level for a texture coordinate scale of 1.
 				#define SEABED_FBM(scale, offset) ((textureLod(fbm_tex, pos_ws.xy * (scale) + (offset), seabed_lod_base + log2(scale)).x - 0.5) * 2.0)
 
 				float big  = SEABED_FBM(1.0 / 340.0, vec2(0.0));        // ~85 m features
@@ -785,9 +758,9 @@ void main()
 	direct_sun_diffuse_col *= linear_vert_col;
 #endif
 
-	float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
 	// Fade out (to fade in an imposter), if enabled.
 #if IMPOSTERABLE
+	float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
 	float dist_alpha_factor = smoothstep(MAT_UNIFORM.begin_fade_out_distance, MAT_UNIFORM.end_fade_out_distance,  /*dist=*/-pos_cs.z);
 	if(dist_alpha_factor > pixel_hash)
 		discard;
@@ -827,11 +800,14 @@ void main()
 	if(dot(unit_normal_ws, cam_to_pos_ws) > 0.0)
 		unit_normal_ws = -unit_normal_ws;
 
-	float final_metallic_frac = ((MAT_UNIFORM.flags & HAVE_METALLIC_ROUGHNESS_TEX_FLAG) != 0) ? (use_metallic_frac * texture(METALLIC_ROUGHNESS_TEX, main_tex_coords).b) : use_metallic_frac;
-
-	// final_metallic_frac *= (1.f - snow_frac);
-
-	float unclamped_roughness = ((MAT_UNIFORM.flags & HAVE_METALLIC_ROUGHNESS_TEX_FLAG) != 0) ? (use_roughness     * texture(METALLIC_ROUGHNESS_TEX, main_tex_coords).g) : use_roughness;
+	float final_metallic_frac = use_metallic_frac;
+	float unclamped_roughness = use_roughness;
+	if((MAT_UNIFORM.flags & HAVE_METALLIC_ROUGHNESS_TEX_FLAG) != 0)
+	{
+		vec2 mr_tex_val = texture(METALLIC_ROUGHNESS_TEX, main_tex_coords).bg;
+		final_metallic_frac *= mr_tex_val.x;
+		unclamped_roughness *= mr_tex_val.y;
+	}
 #if TERRAIN
 	unclamped_roughness = mix(unclamped_roughness, 0.1, terrain_wetness); // Wet sand is shiny
 #endif
@@ -847,24 +823,30 @@ void main()
 
 	float final_fresnel_scale = MAT_UNIFORM.fresnel_scale * (1.0 - square(final_roughness)); // Reduce fresnel reflection at higher roughnesses
 
-	//----------------------- Direct lighting from interior lights ----------------------------
-	// Load indices into a local array, so we can iterate over the array in a for loop.  TODO: find a better way of doing this.
-	int indices[8];
-	indices[0] = light_indices_0.x;
-	indices[1] = light_indices_0.y;
-	indices[2] = light_indices_0.z;
-	indices[3] = light_indices_0.w;
-	indices[4] = light_indices_1.x;
-	indices[5] = light_indices_1.y;
-	indices[6] = light_indices_1.z;
-	indices[7] = light_indices_1.w;
+	float alpha2 = alpha2ForRoughness(final_roughness);
 
+	//----------------------- Direct lighting from interior lights ----------------------------
+	// light_indices are packed from index 0 with -1 filling the unused tail, so if index 0 is -1 there are no local lights.
 	vec3 local_light_radiance = vec3(0.f);
-	for(int i=0; i<8; ++i)
+	if(light_indices_0.x >= 0)
 	{
-		int light_index = indices[i];
-		if(light_index >= 0)
+		int indices[8];
+		indices[0] = light_indices_0.x;
+		indices[1] = light_indices_0.y;
+		indices[2] = light_indices_0.z;
+		indices[3] = light_indices_0.w;
+		indices[4] = light_indices_1.x;
+		indices[5] = light_indices_1.y;
+		indices[6] = light_indices_1.z;
+		indices[7] = light_indices_1.w;
+
+		vec3 diffuse_bsdf = refl_diffuse_col.xyz * (1.0 / 3.141592653589793);
+		for(int i=0; i<8; ++i)
 		{
+			int light_index = indices[i];
+			if(light_index < 0)
+				break;
+
 			vec3 light_emitted_radiance = light_data[light_index].col.xyz;
 
 			vec3 pos_to_light = light_data[light_index].pos.xyz - pos_ws;
@@ -887,14 +869,12 @@ void main()
 
 			float cos_theta_term = max(0.f, dot(unit_normal_ws, unit_pos_to_light));
 
-			vec3 diffuse_bsdf = refl_diffuse_col.xyz * (1.0 / 3.141592653589793);
-
 			// Compute specular bsdf
 			vec3 h_ws = normalize(unit_pos_to_light - unit_cam_to_pos_ws);
 			float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
 			vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
 
-			vec3 specular = trowbridgeReitzPDF(h_cos_theta, alpha2ForRoughness(final_roughness)) * specular_fresnel;
+			vec3 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * specular_fresnel;
 
 			vec3 bsdf = diffuse_bsdf + specular.xyz;
 			vec3 reflected_radiance = bsdf * cos_theta_term * light_emitted_radiance * dir_factor / pos_to_light_len2;
@@ -905,15 +885,13 @@ void main()
 
 
 	//------------- Compute specular microfacet terms for sun lighting --------------
-	vec3 h_ws = normalize(frag_to_cam_ws + sundir_ws.xyz);
-
 	vec3 specular = vec3(0.0);
 	if(light_cos_theta > 0.0)//> -0.3)
 	{
+		vec3 h_ws = normalize(frag_to_cam_ws + sundir_ws.xyz);
 		float shadow_factor = light_cos_theta;//smoothstep(-0.3, 0.0, light_cos_theta);
 		float h_cos_theta = max(0.0, dot(h_ws, unit_normal_ws));
 
-		float alpha2 = alpha2ForRoughness(final_roughness);
 		float V = smithMaskingShadowingV(unit_normal_ws, sundir_ws.xyz, frag_to_cam_ws, alpha2);
 
 		vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
@@ -926,23 +904,32 @@ void main()
 	float sun_vis_factor = 0.0;
 #if SHADOW_MAPPING
 
-#if DECAL
-	#define final_shadow_tex_coords decal_shadow_tex_coords
-#else
-	#define final_shadow_tex_coords shadow_tex_coords
-#endif
-
 	if(sun_light_cos_theta_factor != 0.0) // Avoid doing shadow map lookups for faces facing away from sun.
 	{
 #if IRRADIANCE_PROBES_SUPPORT
 		// A capture's pos_cs is relative to the probe, which breaks the usual cascade selection.  See
 		// getProbeCaptureSunVisFactor().
 		if((mat_common_flags & DOING_PROBE_CAPTURE_FLAG) != 0)
-			sun_vis_factor = getProbeCaptureSunVisFactor(final_shadow_tex_coords, static_depth_tex, pixel_hash, pre_normal_map_sun_cos_theta, static_cascade_bias_scales);
+		{
+			#if !IMPOSTERABLE
+			float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
+			#endif
+			sun_vis_factor = getProbeCaptureSunVisFactor(shadow_pos_ws, frag_shadow_texture_matrix, static_depth_tex, pixel_hash, pre_normal_map_sun_cos_theta, static_cascade_bias_scales);
+		}
 		else
 #endif
-			sun_vis_factor = getShadowMappingSunVisFactor(final_shadow_tex_coords, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, pre_normal_map_sun_cos_theta,
-				dynamic_cascade_bias_scales, static_cascade_bias_scales);
+		{
+			if(-pos_cs.z < 1024.0)
+			{
+				#if !IMPOSTERABLE
+				float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
+				#endif
+				sun_vis_factor = getShadowMappingSunVisFactor(shadow_pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, pre_normal_map_sun_cos_theta,
+					dynamic_cascade_bias_scales, static_cascade_bias_scales);
+			}
+			else
+				sun_vis_factor = 1.0;
+		}
 	}
 
 #else // else if !SHADOW_MAPPING:
@@ -1042,7 +1029,8 @@ void main()
 	if((mat_common_flags & DO_SSAO_FLAG) != 0)
 	{
 		// Apply SSAO
-	
+		// prepass_depth_tex holds the packed ssao_depth_normal_texture written by compute_ssao_frag_shader.glsl:
+		// xyz = cam-space normal, w = linear depth (or < 0 where nothing was drawn in the pre-pass).
 		vec2 frag_coords = gl_FragCoord.xy;
 
 		// Get coordinates for the 4 SSAO texels surrounding the current fragment.
@@ -1065,91 +1053,102 @@ void main()
 		ivec2 c_texel_indices = prepass_frag_coords_other_i;
 		ivec2 d_texel_indices = ivec2(prepass_frag_coords_i.x, prepass_frag_coords_other_i.y);
 
-		float prepass_depth_a = getDepthFromDepthTextureValue(near_clip_dist, texelFetch(prepass_depth_tex, a_texel_indices, /*lod=*/0).x);
-		float prepass_depth_b = getDepthFromDepthTextureValue(near_clip_dist, texelFetch(prepass_depth_tex, b_texel_indices, /*lod=*/0).x);
-		float prepass_depth_c = getDepthFromDepthTextureValue(near_clip_dist, texelFetch(prepass_depth_tex, c_texel_indices, /*lod=*/0).x);
-		float prepass_depth_d = getDepthFromDepthTextureValue(near_clip_dist, texelFetch(prepass_depth_tex, d_texel_indices, /*lod=*/0).x);
+		vec4 depth_norm_a = texelFetch(prepass_depth_tex, a_texel_indices, /*lod=*/0);
+		vec4 depth_norm_b = texelFetch(prepass_depth_tex, b_texel_indices, /*lod=*/0);
+		vec4 depth_norm_c = texelFetch(prepass_depth_tex, c_texel_indices, /*lod=*/0);
+		vec4 depth_norm_d = texelFetch(prepass_depth_tex, d_texel_indices, /*lod=*/0);
 
-		vec3 prepass_normal_a = readNormalFromPrepassNormalTexture(a_texel_indices); // in cam space
-		vec3 prepass_normal_b = readNormalFromPrepassNormalTexture(b_texel_indices);
-		vec3 prepass_normal_c = readNormalFromPrepassNormalTexture(c_texel_indices);
-		vec3 prepass_normal_d = readNormalFromPrepassNormalTexture(d_texel_indices);
+		bool do_ssr = (frag_depth <= 80.0);
 
-		float V_dot_n = abs(dot(unit_cam_to_pos_ws, unit_normal_ws));
-		float depth_thresh = 0.005 * frag_depth / max(0.05, V_dot_n);
-
-		vec3 unit_normal_cs = normalize(frag_view_matrix * vec4(unit_normal_ws, 0.0)).xyz;
-
-		const float NORM_DOT_THRESHOLD = 0.7;
-		vec4 ssao_val = vec4(0.0);
-		float weight = 0.0;
-		if((abs(prepass_depth_a - frag_depth) < depth_thresh) && (abs(dot(prepass_normal_a, unit_normal_cs)) > NORM_DOT_THRESHOLD))
+		// Fast path: if nothing was drawn in the prepass at all 4 surrounding texels and this fragment is beyond the prepass distance,
+		// skip the depth/normal comparisons and 3x3 fallback loop completely.
+		if(depth_norm_a.w < 0.0 && depth_norm_b.w < 0.0 && depth_norm_c.w < 0.0 && depth_norm_d.w < 0.0 && !do_ssr)
 		{
-			ssao_val        += texelFetch(ssao_tex,          a_texel_indices, /*lod=*/0);
-			ssr_val         += texelFetch(ssao_specular_tex, a_texel_indices, /*lod=*/0);
-			weight += 1.0;
-		}
-		if((abs(prepass_depth_b - frag_depth) < depth_thresh) && (abs(dot(prepass_normal_b, unit_normal_cs)) > NORM_DOT_THRESHOLD))
-		{
-			ssao_val        += texelFetch(ssao_tex,          b_texel_indices, /*lod=*/0);
-			ssr_val         += texelFetch(ssao_specular_tex, b_texel_indices, /*lod=*/0);
-			weight += 1.0;
-		}
-		if((abs(prepass_depth_c - frag_depth) < depth_thresh) && (abs(dot(prepass_normal_c, unit_normal_cs)) > NORM_DOT_THRESHOLD))
-		{
-			ssao_val        += texelFetch(ssao_tex,          c_texel_indices, /*lod=*/0);
-			ssr_val         += texelFetch(ssao_specular_tex, c_texel_indices, /*lod=*/0);
-			weight += 1.0;
-		}
-		if((abs(prepass_depth_d - frag_depth) < depth_thresh) && (abs(dot(prepass_normal_d, unit_normal_cs)) > NORM_DOT_THRESHOLD))
-		{
-			ssao_val        += texelFetch(ssao_tex,          d_texel_indices, /*lod=*/0);
-			ssr_val         += texelFetch(ssao_specular_tex, d_texel_indices, /*lod=*/0);
-			weight += 1.0;
-		}
-
-		if(weight == 0.0)
-		{
-			// No surrounding texel has a similar depth and normal.  This happens for surfaces too thin to have been captured in the half-res pre-pass, such as the side
-			// faces at steps in depth, and for objects not drawn in the pre-pass at all.  For the former, use the texel with the closest depth, if it's reasonably close,
-			// as no SSAO would make a visible discontinuity with the neighbouring pixels.
-			// Search the 3x3 texels around the fragment, rather than just the 4 above: the pre-pass resolve gives texels on a depth edge the depth of the nearer
-			// surface, so for a fragment on the farther side of an edge, the matching texels may be one texel further away.
-			ivec2 prepass_res = textureSize(prepass_depth_tex, /*lod=*/0);
-			ivec2 closest_texel_indices = a_texel_indices;
-			float closest_depth_diff = 1.0e30;
-			for(int dy=-1; dy<=1; ++dy)
-			for(int dx=-1; dx<=1; ++dx)
-			{
-				ivec2 texel_indices = clamp(prepass_frag_coords_i + ivec2(dx, dy), ivec2(0), prepass_res - ivec2(1));
-				float depth_diff = abs(getDepthFromDepthTextureValue(near_clip_dist, texelFetch(prepass_depth_tex, texel_indices, /*lod=*/0).x) - frag_depth);
-				if(depth_diff < closest_depth_diff)
-				{
-					closest_depth_diff = depth_diff;
-					closest_texel_indices = texel_indices;
-				}
-			}
-
-			if(closest_depth_diff < depth_thresh * 4.0)
-			{
-				ssao_val        = texelFetch(ssao_tex,          closest_texel_indices, /*lod=*/0);
-				ssr_val         = texelFetch(ssao_specular_tex, closest_texel_indices, /*lod=*/0);
-			}
-			else
-			{
-				ssao_val = vec4(0.0, 0.0, 0.0, 1.0);
-				ssr_val = vec4(0.0); // No coverage, so the env map is used.
-			}
+			// ssao_val = (0,0,0,1), ssr_val = (0,0,0,0) -> sky_irradiance unchanged.
 		}
 		else
 		{
-			ssao_val /= weight;
-			ssr_val /= weight;
+			float V_dot_n = abs(dot(unit_cam_to_pos_ws, unit_normal_ws));
+			float depth_thresh = 0.005 * frag_depth / max(0.05, V_dot_n);
+
+			vec3 unit_normal_cs = normalize(frag_view_matrix * vec4(unit_normal_ws, 0.0)).xyz;
+
+			const float NORM_DOT_THRESHOLD = 0.7;
+			vec4 ssao_val = vec4(0.0);
+			float weight = 0.0;
+			if((depth_norm_a.w >= 0.0) && (abs(depth_norm_a.w - frag_depth) < depth_thresh) && (abs(dot(depth_norm_a.xyz, unit_normal_cs)) > NORM_DOT_THRESHOLD))
+			{
+				ssao_val        += texelFetch(ssao_tex,          a_texel_indices, /*lod=*/0);
+				if(do_ssr) ssr_val += texelFetch(ssao_specular_tex, a_texel_indices, /*lod=*/0);
+				weight += 1.0;
+			}
+			if((depth_norm_b.w >= 0.0) && (abs(depth_norm_b.w - frag_depth) < depth_thresh) && (abs(dot(depth_norm_b.xyz, unit_normal_cs)) > NORM_DOT_THRESHOLD))
+			{
+				ssao_val        += texelFetch(ssao_tex,          b_texel_indices, /*lod=*/0);
+				if(do_ssr) ssr_val += texelFetch(ssao_specular_tex, b_texel_indices, /*lod=*/0);
+				weight += 1.0;
+			}
+			if((depth_norm_c.w >= 0.0) && (abs(depth_norm_c.w - frag_depth) < depth_thresh) && (abs(dot(depth_norm_c.xyz, unit_normal_cs)) > NORM_DOT_THRESHOLD))
+			{
+				ssao_val        += texelFetch(ssao_tex,          c_texel_indices, /*lod=*/0);
+				if(do_ssr) ssr_val += texelFetch(ssao_specular_tex, c_texel_indices, /*lod=*/0);
+				weight += 1.0;
+			}
+			if((depth_norm_d.w >= 0.0) && (abs(depth_norm_d.w - frag_depth) < depth_thresh) && (abs(dot(depth_norm_d.xyz, unit_normal_cs)) > NORM_DOT_THRESHOLD))
+			{
+				ssao_val        += texelFetch(ssao_tex,          d_texel_indices, /*lod=*/0);
+				if(do_ssr) ssr_val += texelFetch(ssao_specular_tex, d_texel_indices, /*lod=*/0);
+				weight += 1.0;
+			}
+
+			if(weight == 0.0)
+			{
+				// No surrounding texel has a similar depth and normal.  This happens for surfaces too thin to have been captured in the half-res pre-pass, such as the side
+				// faces at steps in depth, and for objects not drawn in the pre-pass at all.  For the former, use the texel with the closest depth, if it's reasonably close,
+				// as no SSAO would make a visible discontinuity with the neighbouring pixels.
+				// Search the 3x3 texels around the fragment, rather than just the 4 above: the pre-pass resolve gives texels on a depth edge the depth of the nearer
+				// surface, so for a fragment on the farther side of an edge, the matching texels may be one texel further away.
+				ivec2 prepass_res = textureSize(prepass_depth_tex, /*lod=*/0);
+				ivec2 closest_texel_indices = a_texel_indices;
+				float closest_depth_diff = 1.0e30;
+				for(int dy=-1; dy<=1; ++dy)
+				for(int dx=-1; dx<=1; ++dx)
+				{
+					ivec2 texel_indices = clamp(prepass_frag_coords_i + ivec2(dx, dy), ivec2(0), prepass_res - ivec2(1));
+					float prepass_d = texelFetch(prepass_depth_tex, texel_indices, /*lod=*/0).w;
+					if(prepass_d >= 0.0)
+					{
+						float depth_diff = abs(prepass_d - frag_depth);
+						if(depth_diff < closest_depth_diff)
+						{
+							closest_depth_diff = depth_diff;
+							closest_texel_indices = texel_indices;
+						}
+					}
+				}
+
+				if(closest_depth_diff < depth_thresh * 4.0)
+				{
+					ssao_val        = texelFetch(ssao_tex,          closest_texel_indices, /*lod=*/0);
+					if(do_ssr) ssr_val = texelFetch(ssao_specular_tex, closest_texel_indices, /*lod=*/0);
+				}
+				else
+				{
+					ssao_val = vec4(0.0, 0.0, 0.0, 1.0);
+					ssr_val = vec4(0.0); // No coverage, so the env map is used.
+				}
+			}
+			else
+			{
+				float inv_weight = 1.0 / weight;
+				ssao_val *= inv_weight;
+				ssr_val *= inv_weight;
+			}
+
+
+			sky_irradiance = sky_irradiance * ssao_val.w;
+			sky_irradiance += ssao_val.xyz;
 		}
-
-
-		sky_irradiance = sky_irradiance * ssao_val.w;
-		sky_irradiance += ssao_val.xyz;
 	}
 #endif // end if SSAO_SUPPORT
 
@@ -1163,35 +1162,43 @@ void main()
 	// by the SSR blur, as it's already prefiltered for roughness.  It fills in where the SSR traces missed: (1 - coverage).
 	if((mat_common_flags & DOING_PROBE_CAPTURE_FLAG) == 0)
 	{
-		//========================= Do specular reflection of environment, weighted by fresnel factor ============================
+		bool use_ssr = ((mat_common_flags & DO_SSAO_FLAG) != 0) && (frag_depth <= 80.0);
+		if(use_ssr && (ssr_val.w >= 0.9995))
+		{
+			spec_refl_light = ssr_val.xyz;
+		}
+		else if((final_fresnel_scale > 0.0) || (final_metallic_frac > 0.0))
+		{
+			//========================= Do specular reflection of environment, weighted by fresnel factor ============================
 	
-		// Look up env map for reflected dir
-		int map_lower = int(final_roughness * 6.9999);
-		int map_higher = map_lower + 1;
-		float map_t = final_roughness * 6.9999 - float(map_lower);
+			// Look up env map for reflected dir
+			int map_lower = int(final_roughness * 6.9999);
+			int map_higher = map_lower + 1;
+			float map_t = final_roughness * 6.9999 - float(map_lower);
 
-		float refl_theta = fastApproxACos(reflected_dir_ws.z);
-		float refl_phi = fastApproxAtan(reflected_dir_ws.y, reflected_dir_ws.x) - env_phi; // env_phi term is to rotate reflection so it aligns with env rotation.
-		// Note: specular_env_tex is just one side of the sphere of directions, so phi varies from 0 to pi.
-		vec2 refl_map_coords = vec2(refl_phi * (1.0 / PI), clamp(refl_theta * (1.0 / PI), 1.0 / 64.0, 1.0 - 1.0 / 64.0)); // Clamp to avoid texture coord wrapping artifacts.
+			float refl_theta = fastApproxACos(reflected_dir_ws.z);
+			float refl_phi = fastApproxAtan(reflected_dir_ws.y, reflected_dir_ws.x) - env_phi; // env_phi term is to rotate reflection so it aligns with env rotation.
+			// Note: specular_env_tex is just one side of the sphere of directions, so phi varies from 0 to pi.
+			vec2 refl_map_coords = vec2(refl_phi * (1.0 / PI), clamp(refl_theta * (1.0 / PI), 1.0 / 64.0, 1.0 - 1.0 / 64.0)); // Clamp to avoid texture coord wrapping artifacts.
 
-		vec3 spec_refl_light_lower  = texture(specular_env_tex, vec2(refl_map_coords.x, float(map_lower)  * (1.0/8.0) + refl_map_coords.y * (1.0/8.0))).xyz; //  -refl_map_coords / 8.0 + map_lower  * (1.0 / 8)));
-		vec3 spec_refl_light_higher = texture(specular_env_tex, vec2(refl_map_coords.x, float(map_higher) * (1.0/8.0) + refl_map_coords.y * (1.0/8.0))).xyz;
-		spec_refl_light = spec_refl_light_lower * (1.0 - map_t) + spec_refl_light_higher * map_t; // spectral radiance * 1.0e-9
+			vec3 spec_refl_light_lower  = texture(specular_env_tex, vec2(refl_map_coords.x, float(map_lower)  * (1.0/8.0) + refl_map_coords.y * (1.0/8.0))).xyz; //  -refl_map_coords / 8.0 + map_lower  * (1.0 / 8)));
+			vec3 spec_refl_light_higher = texture(specular_env_tex, vec2(refl_map_coords.x, float(map_higher) * (1.0/8.0) + refl_map_coords.y * (1.0/8.0))).xyz;
+			spec_refl_light = spec_refl_light_lower * (1.0 - map_t) + spec_refl_light_higher * map_t; // spectral radiance * 1.0e-9
 
 #if VOLUMETRIC_CLOUDS
-		// The cloud env map isn't prefiltered for roughness, so fade the clouds out on rougher surfaces rather than reflect them sharply.
-		float cloud_refl_weight = 1.0 - smoothstep(0.1, 0.3, final_roughness);
-		if(cloud_refl_weight > 0.0)
-		{
-			// Bicubic, since a smooth surface reflecting the sky above it magnifies the map's texels to many pixels each.
-			vec4 refl_cloud = sampleCloudEnvMapBicubic(cloudEnvMapParallaxDir(pos_ws, reflected_dir_ws, mat_common_campos_ws.xyz, cloud_layer_mid_z), cloud_env_tex);
-			spec_refl_light = mix(spec_refl_light, spec_refl_light * refl_cloud.a + refl_cloud.rgb, cloud_refl_weight);
-		}
+			// The cloud env map isn't prefiltered for roughness, so fade the clouds out on rougher surfaces rather than reflect them sharply.
+			float cloud_refl_weight = 1.0 - smoothstep(0.1, 0.3, final_roughness);
+			if(cloud_refl_weight > 0.0)
+			{
+				// Bicubic, since a smooth surface reflecting the sky above it magnifies the map's texels to many pixels each.
+				vec4 refl_cloud = sampleCloudEnvMapBicubic(cloudEnvMapParallaxDir(pos_ws, reflected_dir_ws, mat_common_campos_ws.xyz, cloud_layer_mid_z), cloud_env_tex);
+				spec_refl_light = mix(spec_refl_light, spec_refl_light * refl_cloud.a + refl_cloud.rgb, cloud_refl_weight);
+			}
 #endif
 
-		if(((mat_common_flags & DO_SSAO_FLAG) != 0) && (frag_depth <= 80.0))
-			spec_refl_light = ssr_val.xyz + spec_refl_light * (1.0 - ssr_val.w);
+			if(use_ssr)
+				spec_refl_light = ssr_val.xyz + spec_refl_light * (1.0 - ssr_val.w);
+		}
 	}
 
 	float fresnel_cos_theta = max(0.0, dot(reflected_dir_ws, unit_normal_ws));

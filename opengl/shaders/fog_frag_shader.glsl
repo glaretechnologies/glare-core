@@ -39,11 +39,7 @@ vec3 camSpaceFromScreenSpaceDir(vec2 normed_pos_ss)
 float shadowMapSunFactorAtPoint(vec3 pos_cs, vec3 pos_ws)
 {
 #if NUM_DEPTH_TEXTURES > 0
-	vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-	for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-		shadow_tex_coords[i] = (frag_shadow_texture_matrix[i] * vec4(pos_ws, 1.0)).xyz;
-	
-	return getShadowMappingSunVisFactorFast(shadow_tex_coords, dynamic_depth_tex, static_depth_tex, pos_cs);
+	return getShadowMappingSunVisFactorFast(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pos_cs);
 #else
 	return 1.f;
 #endif

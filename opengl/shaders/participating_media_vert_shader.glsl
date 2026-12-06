@@ -9,9 +9,6 @@ in mat4 instance_matrix_in;
 out vec3 pos_cs;
 out vec3 pos_ws;
 out vec2 texture_coords;
-#if NUM_DEPTH_TEXTURES > 0
-out vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
 //out vec3 cam_to_pos_ws;
 out vec3 rotated_right_ws;
 out vec3 rotated_up_ws;
@@ -100,11 +97,6 @@ void main()
 	//cam_to_pos_ws = pos_ws - campos_ws.xyz;
 	pos_cs = (view_matrix * (instance_matrix_in * vec4(position_in, 1.0))).xyz;
 
-#if NUM_DEPTH_TEXTURES > 0
-	for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-		shadow_tex_coords[i] = (shadow_texture_matrix[i] * (instance_matrix_in * vec4(position_in, 1.0))).xyz;
-#endif
-
 #else // else if !INSTANCE_MATRICES:
 
 	vec3 orig_pos_ws = (model_matrix  * vec4(position_in, 1.0)).xyz; // Original position in world space (before offsetting to make non-zero sized sprite)
@@ -130,11 +122,6 @@ void main()
 
 	//cam_to_pos_ws = pos_ws - campos_ws.xyz;
 	pos_cs = (view_matrix * vec4(pos_ws, 1.0)).xyz;
-
-#if NUM_DEPTH_TEXTURES > 0
-	for(int i = 0; i < NUM_DEPTH_TEXTURES; ++i)
-		shadow_tex_coords[i] = (shadow_texture_matrix[i] * vec4(pos_ws, 1.0)).xyz;
-#endif
 
 #endif // end if !INSTANCE_MATRICES
 

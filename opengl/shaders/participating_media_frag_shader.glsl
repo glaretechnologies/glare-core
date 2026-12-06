@@ -2,9 +2,6 @@
 in vec3 pos_cs;
 in vec3 pos_ws;
 in vec2 texture_coords;
-#if NUM_DEPTH_TEXTURES > 0
-in vec3 shadow_tex_coords[NUM_DEPTH_TEXTURES];
-#endif
 //in vec3 cam_to_pos_ws; // Camera to fragment position vector
 in vec3 rotated_right_ws;
 in vec3 rotated_up_ws;
@@ -131,10 +128,7 @@ void main()
 
 	// Shadow mapping
 #if SHADOW_MAPPING
-	float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.0 / 64.f)).x;
-
-	float sun_vis_factor = getShadowMappingSunVisFactor(shadow_tex_coords, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, /*to_light_dot_n=*/1.0,
-		dynamic_cascade_bias_scales, static_cascade_bias_scales);
+	float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pos_cs);
 #else
 	float sun_vis_factor = 1.0;
 #endif
