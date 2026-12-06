@@ -518,6 +518,7 @@ OpenGLEngine::OpenGLEngine(const OpenGLEngineSettings& settings_)
 	opaque_frag_invocations_query(0),
 	opaque_frag_invocations_query_pending(false),
 	last_num_opaque_frag_invocations(0),
+	main_depth_copy_up_to_date(false),
 	last_num_animated_obs_processed(0),
 	last_num_decal_batches_drawn(0),
 	next_program_index(0),
@@ -8886,13 +8887,10 @@ void OpenGLEngine::draw()
 	// * preserves viewport as (0, 0, viewport_w, viewport_h)
 	endGPUSection(GPUSection_FramebufferSetup);
 
+	main_depth_copy_up_to_date = false;
+
 	//================= Generate outline texture =================
 	generateOutlineTexture(view_matrix, proj_matrix);
-	
-	//================= Draw background env map =================
-	// Draw background env map if there is one. (or if we are using a non-standard env shader)
-	drawBackgroundEnvMap(view_matrix, proj_matrix);
-	endGPUSection(GPUSection_BackgroundEnvMap); // Here rather than in drawBackgroundEnvMap(), as that is also called for probe captures.
 
 	if(settings.ssao)
 	{
@@ -8922,6 +8920,11 @@ void OpenGLEngine::draw()
 
 	if(draw_probe_debug_spheres && irradianceProbesEnabled())
 		drawProbeDebugSpheres(view_matrix, proj_matrix);
+
+	//================= Draw background env map =================
+	// Drawn after opaque and alpha punch-through geometry with depth set to the far plane so Early-Z skips occluded pixels.
+	drawBackgroundEnvMap(view_matrix, proj_matrix);
+	endGPUSection(GPUSection_BackgroundEnvMap); // Here rather than in drawBackgroundEnvMap(), as that is also called for probe captures.
 
 	//================= Draw water objects =================
 	drawWaterObjects(view_matrix, proj_matrix);
@@ -9041,7 +9044,7 @@ void OpenGLEngine::draw()
 				// conPrint("Allocing downsize_target_textures with dims " + toString(w) + " x " + toString(h));
 
 				// Clamp texture reads otherwise edge outlines will wrap around to other side of frame.
-				cur_scene->downsize_target_textures[i] = new OpenGLTexture(w, h, this, ArrayRef<uint8>(), col_buffer_format, OpenGLTexture::Filtering_Nearest, OpenGLTexture::Wrapping_Clamp);
+				cur_scene->downsize_target_textures[i] = new OpenGLTexture(w, h, this, ArrayRef<uint8>(), col_buffer_format, OpenGLTexture::Filtering_Bilinear, OpenGLTexture::Wrapping_Clamp);
 				cur_scene->downsize_framebuffers[i] = new FrameBuffer();
 				cur_scene->downsize_framebuffers[i]->attachTexture(*cur_scene->downsize_target_textures[i], GL_COLOR_ATTACHMENT0);
 
@@ -9052,7 +9055,7 @@ void OpenGLEngine::draw()
 				}
 
 
-				cur_scene->blur_target_textures_x[i] = new OpenGLTexture(w, h, this, ArrayRef<uint8>(), col_buffer_format, OpenGLTexture::Filtering_Nearest, OpenGLTexture::Wrapping_Clamp);
+				cur_scene->blur_target_textures_x[i] = new OpenGLTexture(w, h, this, ArrayRef<uint8>(), col_buffer_format, OpenGLTexture::Filtering_Bilinear, OpenGLTexture::Wrapping_Clamp);
 				cur_scene->blur_framebuffers_x[i] = new FrameBuffer();
 				cur_scene->blur_framebuffers_x[i]->attachTexture(*cur_scene->blur_target_textures_x[i], GL_COLOR_ATTACHMENT0);
 
@@ -9099,8 +9102,11 @@ void OpenGLEngine::draw()
 		const bool do_fog      = (cur_scene->fog_settings.layer_0_A > 0) || (cur_scene->fog_settings.layer_1_A > 0);
 
 		// Copy from renderbuffer to our framebuffer copy with textures bound (main_render_copy_framebuffer), so we can access the main buffer as a colour texture.
+		const bool need_depth_copy = (do_DOF_blur || do_fog) && !main_depth_copy_up_to_date;
 		blitFrameBuffer(/*src_framebuffer=*/*cur_scene->main_render_framebuffer, /*dest_framebuffer=*/*cur_scene->main_render_copy_framebuffer,
-			/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/true, /*copy_buf0_depth=*/do_DOF_blur || do_fog); // We need the depth buffer when doing DOF blur or fog.
+			/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/true, /*copy_buf0_depth=*/need_depth_copy); // We need the depth buffer when doing DOF blur or fog.
+		if(need_depth_copy)
+			main_depth_copy_up_to_date = true;
 
 		/*
 		This is the case where we do both order-independent transparency (OIT) and DOF blur:
@@ -9471,7 +9477,8 @@ void OpenGLEngine::drawCloudEnvMap()
 	bindTextureUnitToSampler(*this->cloud_detail_tex, /*texture_unit_index=*/CLOUD_DETAIL_TEXTURE_UNIT_INDEX, cloud_env_detail_tex_loc);
 
 	// Restrict drawing to the band with a scissor rect rather than the viewport, so the quad still covers the whole map and the shader's map coordinates are unchanged.
-	const int NUM_BANDS = 4;
+	// 8 bands evenly divide the 256-row cloud_env_texture (32 rows/band), halving both mean cost and horizon-band frame spikes while keeping reflections smoothly updated.
+	const int NUM_BANDS = 8;
 	if(cloud_env_next_band >= 0)
 	{
 		const int band_h = (int)cloud_env_texture->yRes() / NUM_BANDS;
@@ -9505,9 +9512,13 @@ void OpenGLEngine::doVolumetricCloudPass()
 	//----------------------------- Setup -----------------------------
 	this->cloud_settings_uniform_buf_ob->updateData(/*dest offset=*/0, &current_scene->cloud_settings, sizeof(CloudGPUSettings));
 
-	// Copy the depth buffer to main_depth_copy_texture, so the passes below can read it.
-	blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer,
-		/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/false, /*copy_buf0_depth=*/true);
+	// Copy the depth buffer to main_depth_copy_texture if not already up to date (e.g. drawDecals() already copied depth and does not write depth).
+	if(!main_depth_copy_up_to_date)
+	{
+		blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer,
+			/*num_buffers_to_copy=*/1, /*copy_buf0_colour=*/false, /*copy_buf0_depth=*/true);
+		main_depth_copy_up_to_date = true;
+	}
 
 	glDepthMask(GL_FALSE); // Don't write to z-buffer, depth not needed.
 	glDisable(GL_DEPTH_TEST); // Don't depth test.
@@ -10424,6 +10435,9 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 			world_to_camera_space_no_translation.e[14] = 0;
 
 			glDepthMask(GL_FALSE); // Disable writing to depth buffer.
+			// env_vert_shader.glsl sets skybox depth to the exact far plane (0 in reverse-Z, 1 in normal-Z), which equals the cleared depth buffer value.
+			// Use GEQUAL/LEQUAL so cleared sky pixels pass while opaque geometry fails and is rejected by Early-Z (strict GREATER/LESS would reject all sky pixels).
+			glDepthFunc(use_reverse_z ? GL_GEQUAL : GL_LEQUAL);
 
 			Matrix4f use_proj_mat;
 			if(current_scene->camera_type == OpenGLScene::CameraType_Orthographic)
@@ -10443,6 +10457,7 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 			
 			flushDrawCommandsAndUnbindPrograms();
 
+			glDepthFunc(use_reverse_z ? GL_GREATER : GL_LESS); // Restore standard depth func.
 			glDepthMask(GL_TRUE); // Re-enable writing to depth buffer.
 		}
 	}
@@ -11138,9 +11153,10 @@ void OpenGLEngine::drawDecals(const Matrix4f& view_matrix, const Matrix4f& proj_
 				decal_copy_buffers_timer->beginTimerQuery();
 
 			blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer, 
-				/*num_buffers_to_copy=*/2, // Copy both colour/depth and normals buffer
+				/*num_buffers_to_copy=*/2, // Copy normals buffer (and depth if not already up to date)
 				/*copy_buf0_colour=*/false, // Just need depth, not colour
-				/*copy_buf0_depth=*/true);
+				/*copy_buf0_depth=*/!main_depth_copy_up_to_date);
+			main_depth_copy_up_to_date = true; // drawDecals() runs with glDepthMask(GL_FALSE), so main_depth_copy_texture remains valid afterwards.
 
 			// Stop timer
 			if(query_profiling_enabled && decal_copy_buffers_timer->isRunning())
@@ -11246,51 +11262,11 @@ void OpenGLEngine::drawWaterObjects(const Matrix4f& view_matrix, const Matrix4f&
 	DebugGroup debug_group("drawWaterObjects()");
 	TracyGpuZone("drawWaterObjects");
 
-	if(current_scene->draw_water)
+	if(current_scene->draw_water && !current_scene->water_objects.empty())
 	{
-		if(query_profiling_enabled && current_scene->collect_stats && time_individual_passes && draw_water_gpu_timer->isIdle())
-			draw_water_gpu_timer->beginTimerQuery();
-
-		if(current_scene->render_to_main_render_framebuffer)
-		{
-			assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_renderbuffer->buffer_name);
-			assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_renderbuffer->buffer_name);
-			assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_DEPTH_ATTACHMENT)  == current_scene->main_depth_renderbuffer->buffer_name);
-
-			assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_copy_texture->texture_handle);
-			assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_copy_texture->texture_handle);
-			assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_DEPTH_ATTACHMENT)  == current_scene->main_depth_copy_texture->texture_handle);
-
-			// Copy colour and depth from main render framebuffer to main render copy framebuffer.
-			// The normal buffer isn't copied: the water shader doesn't read it, and drawDecals() copies it again after the water is drawn.
-			blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer,
-				/*num_buffers_to_copy=*/1,
-				/*copy_buf0_colour=*/true, /*copy_buf0_depth=*/true);
-
-			// Restore main render buffer binding for drawing
-			current_scene->main_render_framebuffer->bindForDrawing();
-			assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_renderbuffer->buffer_name);
-			assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_renderbuffer->buffer_name);
-		
-			// Draw to all colour buffers: colour and normal buffer.
-			current_scene->main_render_framebuffer->setTwoDrawBuffers(GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1);
-		}
-		else
-		{
-			if(this->target_frame_buffer)
-			{
-				this->target_frame_buffer->bindForDrawing();
-				this->target_frame_buffer->setSingleDrawBuffer(GL_COLOR_ATTACHMENT0); // Just draw to colour buffer, not normal buffer.
-			}
-			else
-				glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); // Bind to default frame buffer and use the draw buffer already set already for it.
-		}
-
-		glDepthMask(GL_TRUE);
-
 		ZoneScopedN("Draw water obs"); // Tracy profiler
 
-		temp_batch_draw_info.reserve(current_scene->objects.size());
+		temp_batch_draw_info.reserve(current_scene->water_objects.size());
 		temp_batch_draw_info.resize(0);
 
 		{
@@ -11348,64 +11324,96 @@ void OpenGLEngine::drawWaterObjects(const Matrix4f& view_matrix, const Matrix4f&
 			} // End for each object in scene
 		}
 
-		sortBatchDrawInfos();
-
-		// Draw sorted batches
-#if !defined(EMSCRIPTEN)
-		if(draw_wireframes)
-			glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-#endif
-
-		//Timer timer3;
-		const BatchDrawInfo* const batch_draw_info_data = temp_batch_draw_info.data();
-		const size_t batch_draw_info_size = temp_batch_draw_info.size();
-		for(size_t i=0; i<batch_draw_info_size; ++i)
+		if(temp_batch_draw_info.nonEmpty()) // Only copy buffers and draw if at least one water batch is in the frustum.
 		{
-			const BatchDrawInfo& info = batch_draw_info_data[i];
-			const uint32 prog_index = info.ob->batch_draw_info[info.batch_i].getProgramIndex();
-			if(prog_index != current_bound_prog_index)
+			if(query_profiling_enabled && current_scene->collect_stats && time_individual_passes && draw_water_gpu_timer->isIdle())
+				draw_water_gpu_timer->beginTimerQuery();
+
+			if(current_scene->render_to_main_render_framebuffer)
 			{
-				ZoneScopedN("changing prog"); // Tracy profiler
+				assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_renderbuffer->buffer_name);
+				assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_renderbuffer->buffer_name);
+				assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_DEPTH_ATTACHMENT)  == current_scene->main_depth_renderbuffer->buffer_name);
 
-				if(use_multi_draw_indirect)
-					submitBufferedDrawCommands(); // Flush existing draw commands
+				assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_copy_texture->texture_handle);
+				assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_copy_texture->texture_handle);
+				assert(current_scene->main_render_copy_framebuffer->getAttachedTextureName(GL_DEPTH_ATTACHMENT)  == current_scene->main_depth_copy_texture->texture_handle);
 
-				// conPrint("---- Changed to program " + prog->prog_name + " ----");
-				const OpenGLProgram* prog = this->prog_vector[prog_index].ptr();
+				// Copy colour and depth from main render framebuffer to main render copy framebuffer.
+				// The normal buffer isn't copied: the water shader doesn't read it, and drawDecals() copies it again after the water is drawn.
+				blitFrameBuffer(/*src_framebuffer=*/*current_scene->main_render_framebuffer, /*dest_framebuffer=*/*current_scene->main_render_copy_framebuffer,
+					/*num_buffers_to_copy=*/1,
+					/*copy_buf0_colour=*/true, /*copy_buf0_depth=*/!main_depth_copy_up_to_date);
 
-				prog->useProgram();
-				// conPrint("---- Changed to program " + prog->prog_name + " (index " + toString(prog_index) + ") ----");
-				current_bound_prog = prog;
-				current_bound_prog_index = prog_index;
-				current_uniforms_ob = NULL; // Program has changed, so we need to set object uniforms for the current program.
-				setSharedUniformsForProg(*prog, view_matrix, proj_matrix);
-				num_prog_changes++;
+				// Restore main render buffer binding for drawing
+				current_scene->main_render_framebuffer->bindForDrawing();
+				assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT0) == current_scene->main_colour_renderbuffer->buffer_name);
+				assert(current_scene->main_render_framebuffer->getAttachedRenderBufferName(GL_COLOR_ATTACHMENT1) == current_scene->main_normal_renderbuffer->buffer_name);
+			
+				// Draw to all colour buffers: colour and normal buffer.
+				current_scene->main_render_framebuffer->setTwoDrawBuffers(GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1);
+			}
+			else
+			{
+				if(this->target_frame_buffer)
+				{
+					this->target_frame_buffer->bindForDrawing();
+					this->target_frame_buffer->setSingleDrawBuffer(GL_COLOR_ATTACHMENT0); // Just draw to colour buffer, not normal buffer.
+				}
+				else
+					glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0); // Bind to default frame buffer and use the draw buffer already set already for it.
 			}
 
-			bindMeshData(*info.ob);
+			glDepthMask(GL_TRUE);
 
-			drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
-		}
+			sortBatchDrawInfos();
 
-		flushDrawCommandsAndUnbindPrograms();
-
+			// Draw sorted batches
 #if !defined(EMSCRIPTEN)
-		if(draw_wireframes)
-			glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); // Restore normal fill mode
+			if(draw_wireframes)
+				glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 #endif
 
-		if(current_scene->render_to_main_render_framebuffer)
-		{
-			// main_render_copy_framebuffer->discardContents(GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_DEPTH_ATTACHMENT);
-			// main_render_framebuffer->bindForDrawing(); // Restore framebuffer binding
+			const BatchDrawInfo* const batch_draw_info_data = temp_batch_draw_info.data();
+			const size_t batch_draw_info_size = temp_batch_draw_info.size();
+			for(size_t i=0; i<batch_draw_info_size; ++i)
+			{
+				const BatchDrawInfo& info = batch_draw_info_data[i];
+				const uint32 prog_index = info.ob->batch_draw_info[info.batch_i].getProgramIndex();
+				if(prog_index != current_bound_prog_index)
+				{
+					ZoneScopedN("changing prog"); // Tracy profiler
+
+					if(use_multi_draw_indirect)
+						submitBufferedDrawCommands(); // Flush existing draw commands
+
+					const OpenGLProgram* prog = this->prog_vector[prog_index].ptr();
+
+					prog->useProgram();
+					current_bound_prog = prog;
+					current_bound_prog_index = prog_index;
+					current_uniforms_ob = NULL; // Program has changed, so we need to set object uniforms for the current program.
+					setSharedUniformsForProg(*prog, view_matrix, proj_matrix);
+					num_prog_changes++;
+				}
+
+				bindMeshData(*info.ob);
+
+				drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
+			}
+
+			flushDrawCommandsAndUnbindPrograms();
+
+			main_depth_copy_up_to_date = false; // Water wrote to the depth buffer.
+
+#if !defined(EMSCRIPTEN)
+			if(draw_wireframes)
+				glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); // Restore normal fill mode
+#endif
+
+			if(query_profiling_enabled && draw_water_gpu_timer->isRunning())
+				draw_water_gpu_timer->endTimerQuery();
 		}
-
-		//glDepthMask(GL_TRUE); // Restore writing to depth buffer.
-
-		//conPrint("Draw water objects batches took " + timer3.elapsedStringNSigFigs(4) + " for " + toString(num_batches_bound) + " batches");
-
-		if(query_profiling_enabled && draw_water_gpu_timer->isRunning())
-			draw_water_gpu_timer->endTimerQuery();
 	}
 
 	endGPUSection(GPUSection_Water);
@@ -12225,6 +12233,9 @@ void OpenGLEngine::computeSSAO(const Matrix4f& /*proj_matrix*/)
 
 			glViewport(0, 0, (GLsizei)current_scene->prepass_framebuffer->xRes(), (GLsizei)current_scene->prepass_framebuffer->yRes());
 
+			// Unbind ssao_depth_normal_texture before binding compute_ssao_framebuffer (which writes to it) to avoid a texture feedback loop.
+			unbindTextureFromTextureUnit(GL_TEXTURE_2D, PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
+
 			current_scene->compute_ssao_framebuffer->bindForDrawing();
 			current_scene->compute_ssao_framebuffer->setThreeDrawBuffers(GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2);
 
@@ -12336,7 +12347,8 @@ void OpenGLEngine::computeSSAO(const Matrix4f& /*proj_matrix*/)
 			bindTextureToTextureUnit(*current_scene->blurred_ssao_specular_texture, /*texture_unit_index=*/SSAO_SPECULAR_TEXTURE_UNIT_INDEX);
 
 			bindTextureToTextureUnit(*current_scene->prepass_normal_texture, /*texture_unit_index=*/PREPASS_NORMAL_TEXTURE_UNIT_INDEX);
-			bindTextureToTextureUnit(*current_scene->prepass_depth_texture,  /*texture_unit_index=*/PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
+			// Bind the packed depth+normal texture to PREPASS_DEPTH_TEXTURE_UNIT_INDEX so phong_frag_shader can read both linear depth and camera-space normal in a single fetch.
+			bindTextureToTextureUnit(current_scene->ssao_depth_normal_texture ? *current_scene->ssao_depth_normal_texture : *current_scene->prepass_depth_texture, /*texture_unit_index=*/PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
 
 
 			flushDrawCommandsAndUnbindPrograms();
@@ -12362,6 +12374,7 @@ void OpenGLEngine::drawAlwaysVisibleObjects(const Matrix4f& view_matrix, const M
 
 	if(!current_scene->always_visible_objects.empty())
 	{
+		main_depth_copy_up_to_date = false; // The second pass below writes to the depth buffer.
 		ZoneScopedN("Draw always visible"); // Tracy profiler
 
 		if(current_scene->render_to_main_render_framebuffer)
@@ -13286,7 +13299,9 @@ void OpenGLEngine::bindStandardTexturesToTextureUnits()
 
 	if(current_scene->prepass_normal_texture)
 		bindTextureToTextureUnit(*current_scene->prepass_normal_texture, PREPASS_NORMAL_TEXTURE_UNIT_INDEX);
-	if(current_scene->prepass_depth_texture)
+	if(current_scene->ssao_depth_normal_texture)
+		bindTextureToTextureUnit(*current_scene->ssao_depth_normal_texture, PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
+	else if(current_scene->prepass_depth_texture)
 		bindTextureToTextureUnit(*current_scene->prepass_depth_texture, PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
 
 	//if(snow_ice_normal_map.nonNull())
@@ -13940,7 +13955,7 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 
 					this->depth_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(DepthUniforms));
 				}
-				else
+				else if(prog->key.sdf_text || prog->key.imposter || prog->key.imposterable || prog->key.materialise_effect)
 				{
 					DepthUniforms uniforms;
 

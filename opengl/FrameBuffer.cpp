@@ -522,21 +522,24 @@ void blitFrameBuffer(FrameBuffer& src_framebuffer, FrameBuffer& dest_framebuffer
 {	
 	assert(src_framebuffer.xRes() == dest_framebuffer.xRes() && src_framebuffer.yRes() == dest_framebuffer.yRes());
 	assert(num_buffers_to_copy == 1 || num_buffers_to_copy == 2);
-	assert(copy_buf0_colour || copy_buf0_depth);
+	assert(copy_buf0_colour || copy_buf0_depth || num_buffers_to_copy >= 2);
 
 	src_framebuffer .bindForReading();
 	dest_framebuffer.bindForDrawing();
 
 	//---------------------- Copy buffer 0  ----------------------
-	glReadBuffer(GL_COLOR_ATTACHMENT0);
-	setSingleDrawBuffer(GL_COLOR_ATTACHMENT0);
+	if(copy_buf0_colour || copy_buf0_depth)
+	{
+		glReadBuffer(GL_COLOR_ATTACHMENT0);
+		setSingleDrawBuffer(GL_COLOR_ATTACHMENT0);
 
-	glBlitFramebuffer(
-		/*srcX0=*/0, /*srcY0=*/0, /*srcX1=*/(int)src_framebuffer.xRes(), /*srcY1=*/(int)src_framebuffer.yRes(), 
-		/*dstX0=*/0, /*dstY0=*/0, /*dstX1=*/(int)src_framebuffer.xRes(), /*dstY1=*/(int)src_framebuffer.yRes(), 
-		(copy_buf0_colour ? GL_COLOR_BUFFER_BIT : 0) | (copy_buf0_depth ? GL_DEPTH_BUFFER_BIT : 0),
-		GL_NEAREST
-	);
+		glBlitFramebuffer(
+			/*srcX0=*/0, /*srcY0=*/0, /*srcX1=*/(int)src_framebuffer.xRes(), /*srcY1=*/(int)src_framebuffer.yRes(), 
+			/*dstX0=*/0, /*dstY0=*/0, /*dstX1=*/(int)src_framebuffer.xRes(), /*dstY1=*/(int)src_framebuffer.yRes(), 
+			(copy_buf0_colour ? GL_COLOR_BUFFER_BIT : 0) | (copy_buf0_depth ? GL_DEPTH_BUFFER_BIT : 0),
+			GL_NEAREST
+		);
+	}
 
 	//---------------------- Copy buffer 1 (usually normals) ----------------------
 	if(num_buffers_to_copy >= 2)

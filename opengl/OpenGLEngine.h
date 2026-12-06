@@ -1460,10 +1460,10 @@ public:
 		GPUSection_ShadowMaps,
 		GPUSection_FramebufferSetup,
 		GPUSection_OutlineTexture,
-		GPUSection_BackgroundEnvMap,
 		GPUSection_PrePassAndSSAO,
 		GPUSection_OpaqueObs,
 		GPUSection_AlphaPunchThroughObs,
+		GPUSection_BackgroundEnvMap,
 		GPUSection_Water,
 		GPUSection_Decals,
 		GPUSection_VolumetricClouds,
@@ -2119,6 +2119,8 @@ private:
 	GLuint opaque_frag_invocations_query; // 0 if not created yet.
 	bool opaque_frag_invocations_query_pending; // Has the query been issued, without its result being read back yet?
 	uint64 last_num_opaque_frag_invocations;
+
+	bool main_depth_copy_up_to_date; // True when main_depth_copy_texture matches main_depth_renderbuffer, to avoid redundant full-screen MSAA depth blits.
 
 	UniformBufObRef material_common_uniform_buf_ob;
 	UniformBufObRef depth_uniform_buf_ob;
