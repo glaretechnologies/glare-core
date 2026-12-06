@@ -60,14 +60,37 @@ void main()
 
 
 	vec4 col = vec4(0.0);
-	int r = 2;
-	for(int y=-r; y<r; ++y)
-	for(int x=-r; x<r; ++x)
+	const int r = 2;
+	if(px_coords.x >= r && px_coords.x + (r - 1) < src_res.x && px_coords.y >= r && px_coords.y + (r - 1) < src_res.y)
 	{
-		vec4 texcol = resolveTextureSample(px_coords + ivec2(x, y), src_res);
-		col += texcol;
+#if DOWNSIZE_FROM_MAIN_BUF
+		// Source is nearest-filtered main/OIT/DOF buffer: sum all 16 interior texels without per-tap bounds checks.
+		for(int y = -r; y < r; ++y)
+		for(int x = -r; x < r; ++x)
+			col += texelFetch(albedo_texture, px_coords + ivec2(x, y), /*mip level=*/0);
+		col *= (1.0 / 16.0);
+#else
+		// Source is bilinear-filtered downsize_target_textures[i-1]: 4 hardware-bilinear taps match the 4x4 box filter exactly.
+		vec2 inv_src_res = 1.0 / vec2(src_res);
+		vec2 base_px = vec2(px_coords);
+		col = (
+			textureLod(albedo_texture, (base_px + vec2(-1.0, -1.0)) * inv_src_res, 0.0) +
+			textureLod(albedo_texture, (base_px + vec2( 1.0, -1.0)) * inv_src_res, 0.0) +
+			textureLod(albedo_texture, (base_px + vec2(-1.0,  1.0)) * inv_src_res, 0.0) +
+			textureLod(albedo_texture, (base_px + vec2( 1.0,  1.0)) * inv_src_res, 0.0)
+		) * 0.25;
+#endif
 	}
-	col *= (1.0 / (float((2 * r) * (2 * r))));
+	else
+	{
+		for(int y=-r; y<r; ++y)
+		for(int x=-r; x<r; ++x)
+		{
+			vec4 texcol = resolveTextureSample(px_coords + ivec2(x, y), src_res);
+			col += texcol;
+		}
+		col *= (1.0 / (float((2 * r) * (2 * r))));
+	}
 
 	float av = (col.x + col.y + col.z) * (1.0 / 3.0);
 
