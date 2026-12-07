@@ -200,16 +200,16 @@ vec3 waterInscatteredRadiance(float start_depth, vec3 unit_dir, float d, vec3 su
 // to a shadow edge nearly independent of the edge's orientation, which is what keeps the noise down.  Against a
 // randomly oriented edge: 10%-90% edge width 2.25 texels, peak per-pixel noise 0.080, RMS noise 0.030 - slightly
 // quieter than the 16-tap pattern, for half the taps.
-const int NUM_SHADOW_SAMPLES = 8;
+const int NUM_SHADOW_SAMPLES = 4;
 const vec2 samples[NUM_SHADOW_SAMPLES] = vec2[](
 	vec2( 0.53938176,  0.00000000),
 	vec2( 0.00000000,  0.53938176),
-	vec2(-0.53938176,  0.00000000),
-	vec2( 0.00000000, -0.53938176),
+	//vec2(-0.53938176,  0.00000000),
+	//vec2( 0.00000000, -0.53938176),
 	vec2( 0.97683456,  0.97683456),
-	vec2(-0.97683456,  0.97683456),
-	vec2(-0.97683456, -0.97683456),
-	vec2( 0.97683456, -0.97683456)
+	vec2(-0.97683456,  0.97683456)
+	//vec2(-0.97683456, -0.97683456),
+	//vec2( 0.97683456, -0.97683456)
 );
 #else
 // 16 hand-placed samples, spanning a disc of radius about 2 texels.  Half-weight radius 0.93 texels, 10%-90% edge
@@ -283,8 +283,8 @@ float sampleDynamicDepthMap(mat2 R, vec3 shadow_coords, float bias, in sampler2D
 	// Exploit central symmetry of the 8-tap pattern (samples[2] == -samples[0], etc.) to halve matrix multiplies.
 	vec2 offset_0 = (R * samples[0]) * xy_scale;
 	vec2 offset_1 = (R * samples[1]) * xy_scale;
-	vec2 offset_2 = (R * samples[4]) * xy_scale;
-	vec2 offset_3 = (R * samples[5]) * xy_scale;
+	vec2 offset_2 = (R * samples[2]) * xy_scale;
+	vec2 offset_3 = (R * samples[3]) * xy_scale;
 
 	float sum =
 		textureLod(dynamic_depth_tex, vec3(shadow_coords.xy + offset_0, biased_z), 0.0) +
@@ -307,8 +307,8 @@ float sampleStaticDepthMap(mat2 R, vec3 shadow_coords, float bias, in sampler2DS
 
 	vec2 offset_0 = (R * samples[0]) * xy_scale;
 	vec2 offset_1 = (R * samples[1]) * xy_scale;
-	vec2 offset_2 = (R * samples[4]) * xy_scale;
-	vec2 offset_3 = (R * samples[5]) * xy_scale;
+	vec2 offset_2 = (R * samples[2]) * xy_scale;
+	vec2 offset_3 = (R * samples[3]) * xy_scale;
 
 	float sum =
 		textureLod(static_depth_tex, vec3(shadow_coords.xy + offset_0, biased_z), 0.0) +
