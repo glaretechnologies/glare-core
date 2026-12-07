@@ -6,9 +6,6 @@ layout (std140) uniform SharedVertUniforms
 	mat4 proj_matrix; // same for all objects
 	mat4 view_matrix; // World space to camera space matrix.  Same for all objects.
 
-	//#if NUM_DEPTH_TEXTURES > 0
-	mat4 shadow_texture_matrix[5]; // same for all objects
-	//#endif
 	vec4 campos_ws; // same for all objects
 	vec4 vert_sundir_ws;
 

@@ -1611,7 +1611,6 @@ void OpenGLEngine::getUniformLocations(Reference<OpenGLProgram>& prog)
 
 	prog->uniform_locations.dynamic_depth_tex_location		= prog->getUniformLocation("dynamic_depth_tex");
 	prog->uniform_locations.static_depth_tex_location		= prog->getUniformLocation("static_depth_tex");
-	prog->uniform_locations.shadow_texture_matrix_location	= prog->getUniformLocation("shadow_texture_matrix");
 
 	//prog->uniform_locations.proj_view_model_matrix_location	= prog->getUniformLocation("proj_view_model_matrix");
 
@@ -7682,8 +7681,6 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 			SharedVertUniforms vert_uniforms;
 			vert_uniforms.proj_matrix = proj_matrix;
 			vert_uniforms.view_matrix = face_view_matrix;
-			for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
-				vert_uniforms.shadow_texture_matrix[i] = shadow_tex_matrices[i];
 			vert_uniforms.campos_ws = probe_pos;
 			vert_uniforms.vert_sundir_ws = current_scene->sun_dir;
 			vert_uniforms.grass_pusher_sphere_pos = current_scene->grass_pusher_sphere_pos;
@@ -8843,26 +8840,6 @@ void OpenGLEngine::draw()
 		SharedVertUniforms uniforms;
 		uniforms.proj_matrix = proj_matrix;
 		uniforms.view_matrix = view_matrix;
-
-		Matrix4f tex_matrices[ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES];
-
-		if(cur_scene->shadow_mapping)
-		{
-			// The first matrices in our packed array are the dynamic tex matrices
-			for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES; ++i)
-				tex_matrices[i] = cur_scene->shadow_mapping->dynamic_tex_matrix[i];
-
-			// Following those are the static tex matrices.  Use cur_static_depth_tex to select the current (complete) depth tex.
-			for(int i = 0; i < ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
-				tex_matrices[ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + i] = cur_scene->shadow_mapping->static_tex_matrix[cur_scene->shadow_mapping->cur_static_depth_tex * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + i];
-		}
-		else
-			for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
-				tex_matrices[i] = Matrix4f::identity();
-
-		for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
-			uniforms.shadow_texture_matrix[i] = tex_matrices[i];
-
 		uniforms.campos_ws = cur_scene->cam_to_world.getColumn(3);
 		uniforms.vert_sundir_ws = cur_scene->sun_dir;
 		uniforms.grass_pusher_sphere_pos = cur_scene->grass_pusher_sphere_pos;
@@ -8871,10 +8848,21 @@ void OpenGLEngine::draw()
 
 		this->shared_vert_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(SharedVertUniforms));
 
-
 		// Set shadow_texture_matrix in MaterialCommonUniforms
-		for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
-			common_uniforms.frag_shadow_texture_matrix[i] = tex_matrices[i];
+		if(cur_scene->shadow_mapping)
+		{
+			// The first matrices in our packed array are the dynamic tex matrices
+			for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES; ++i)
+				common_uniforms.frag_shadow_texture_matrix[i] = cur_scene->shadow_mapping->dynamic_tex_matrix[i];
+
+			// Following those are the static tex matrices.  Use cur_static_depth_tex to select the current (complete) depth tex.
+			for(int i = 0; i < ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
+				common_uniforms.frag_shadow_texture_matrix[ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + i] = cur_scene->shadow_mapping->static_tex_matrix[cur_scene->shadow_mapping->cur_static_depth_tex * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + i];
+		}
+		else
+			for(int i = 0; i < ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES; ++i)
+				common_uniforms.frag_shadow_texture_matrix[i] = Matrix4f::identity();
+
 		this->material_common_uniform_buf_ob->updateData(/*dest offset=*/0, &common_uniforms, sizeof(MaterialCommonUniforms));
 	}
 

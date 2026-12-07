@@ -1079,9 +1079,7 @@ struct SharedVertUniforms
 {
 	Matrix4f proj_matrix; // same for all objects
 	Matrix4f view_matrix; // same for all objects
-	//#if NUM_DEPTH_TEXTURES > 0
-	Matrix4f shadow_texture_matrix[ShadowMapping::NUM_DYNAMIC_DEPTH_TEXTURES + ShadowMapping::NUM_STATIC_DEPTH_TEXTURES]; // same for all objects
-	//#endif
+	
 	Vec4f campos_ws; // same for all objects
 	Vec4f vert_sundir_ws;
 	Vec4f grass_pusher_sphere_pos;
