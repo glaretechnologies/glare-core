@@ -347,7 +347,8 @@ OpenGLScene::OpenGLScene(OpenGLEngine& engine)
 	draw_overlay_objects(true),
 	frame_num(0),
 	loaded_maps_for_sun_dir(false),
-	shadow_mapping_frame_num(0)
+	shadow_mapping_frame_num(0),
+	terrain_z_query_handler(nullptr)
 {
 	viewport_w = viewport_h = 0;
 	max_draw_dist = 1000;
@@ -10110,7 +10111,7 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 				}
 
 
-				const float h = 256; // Half-height (in z direction)
+				const float h = myMin(w, 256.f); // Half-height (in z direction)
 
 				// Get a bounding AABB centered on camera.
 				// Quantise camera coords to avoid shimmering artifacts when moving camera.
@@ -10121,15 +10122,25 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 					floor(campos_ws[1] / quant_w) * quant_w, 
 					floor(campos_ws[2] / quant_w) * quant_w, 1.f);
 
-				// Record the volume centre, make sure we use the same one when rendering other objects
+				// Record the volume centre and terrain min z, make sure we use the same ones when rendering other objects
 				Vec4f vol_centre;
+				float terrain_min_z;
 				if(ob_set == 0)
 				{
 					vol_centre = cur_vol_centre;
 					current_scene->shadow_mapping->vol_centres[other_index * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + ti] = cur_vol_centre;
+
+					if(current_scene->terrain_z_query_handler)
+						terrain_min_z = current_scene->terrain_z_query_handler->getMinTerrainZForRegion(vol_centre[0] - w, vol_centre[1] - w, 2*w);
+					else
+						terrain_min_z = -1.0e10f;
+					current_scene->shadow_mapping->terrain_min_z[other_index * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + ti] = terrain_min_z;
 				}
 				else
-					vol_centre = current_scene->shadow_mapping->vol_centres[other_index * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + ti]; // Use saved volume centre
+				{
+					vol_centre    = current_scene->shadow_mapping->vol_centres  [other_index * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + ti]; // Use saved volume centre
+					terrain_min_z = current_scene->shadow_mapping->terrain_min_z[other_index * ShadowMapping::NUM_STATIC_DEPTH_TEXTURES + ti]; // Use saved terrain min z
+				}
 
 
 				Vec4f frustum_verts_ws[8];
@@ -10141,6 +10152,12 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 				frustum_verts_ws[5] = vol_centre + Vec4f( w, w,-h,0);
 				frustum_verts_ws[6] = vol_centre + Vec4f( w, w, h,0);
 				frustum_verts_ws[7] = vol_centre + Vec4f(-w, w, h,0);
+
+				// Shadow receiving volume doesn't need to extend below the terrain.  
+				// terrain_min_z is a lower bound on the terrain z values over the shadow receiving x,y region.
+				const float use_terrain_min_z = myMin(terrain_min_z, vol_centre[2] + h - 0.1f); // Make sure the AABB is not empty - don't use terrain_min_z >= AABB max z. 
+				for(int i=0; i<8; ++i)
+					(frustum_verts_ws[i])[2] = myMax((frustum_verts_ws[i])[2], use_terrain_min_z);
 
 				const Vec4f k = current_scene->sun_dir;
 				const Vec4f i = shadowMapRightWS(current_scene->sun_dir); // right
@@ -14901,6 +14918,88 @@ bool OpenGLEngine::shouldUseSharedTextures() const
 {
 	// Shared textures seem to crash using Intel drivers.
 	return GL_EXT_memory_object_support && GL_EXT_memory_object_win32_support && !openglDriverVendorIsIntel();
+}
+
+
+// Add a debug visualisation of the shadow mapping frusta and AABBs to the scene.
+void OpenGLEngine::showShadowMappingDebugAABBs()
+{
+	for(int ti=0; ti<ShadowMapping::numDynamicDepthTextures(); ++ti)
+	{
+		// Compute the 8 points making up the corner vertices of this slice of the view frustum
+		float near_dist = (float)std::pow<double>(current_scene->shadow_mapping->getDynamicDepthTextureScaleMultiplier(), ti);
+		float far_dist = near_dist * current_scene->shadow_mapping->getDynamicDepthTextureScaleMultiplier();
+		if(ti == 0)
+			near_dist = 0.01f;
+		else
+			near_dist = near_dist * 0.8f; // Corresponds to edge_dist = 0.8f * DEPTH_TEXTURE_SCALE_MULT; in phong_frag_shader.glsl.
+
+		Vec4f frustum_verts_ws[8];
+		calcCamFrustumVerts(near_dist, far_dist, frustum_verts_ws);
+
+		const float line_rad = frustum_verts_ws[0].getDist(frustum_verts_ws[4]) * 0.004f;
+		const Colour4f line_col(1,0,0,1);
+		addDebugLinesForFrustum(frustum_verts_ws, /*translation=*/Vec4f(0.f), line_rad, line_col);
+	}
+
+
+	for(int ti=0; ti<ShadowMapping::numStaticDepthTextures(); ++ti)
+	{
+		// Half-width in x and y directions in metres of static depth texture at this cascade level.
+		float w;
+		if(current_scene->camera_type == OpenGLScene::CameraType_Perspective)
+		{
+			if(ti == 0)
+				w = 64;
+			else if(ti == 1)
+				w = 256;
+			else
+				w = 1024;
+		}
+		else if(current_scene->camera_type == OpenGLScene::CameraType_Orthographic || current_scene->camera_type == OpenGLScene::CameraType_DiagonalOrthographic)
+		{
+			w = current_scene->use_sensor_width;
+		}
+		else
+		{
+			assert(0);
+			w = 64;
+		}
+
+		float h = myMin(w, 256.f); // Half-height (in z direction)
+
+		// Get a bounding AABB centered on camera.
+		// Quantise camera coords to avoid shimmering artifacts when moving camera.
+		const Vec4f campos_ws = this->getCameraPositionWS();
+		const float quant_w = 10;
+		const Vec4f cur_vol_centre(
+			floor(campos_ws[0] / quant_w) * quant_w, 
+			floor(campos_ws[1] / quant_w) * quant_w, 
+			floor(campos_ws[2] / quant_w) * quant_w, 1.f);
+
+		const Vec4f vol_centre = cur_vol_centre;
+
+		Vec4f frustum_verts_ws[8];
+		frustum_verts_ws[0] = vol_centre + Vec4f(-w,-w,-h,0);
+		frustum_verts_ws[1] = vol_centre + Vec4f( w,-w,-h,0);
+		frustum_verts_ws[2] = vol_centre + Vec4f( w,-w, h,0);
+		frustum_verts_ws[3] = vol_centre + Vec4f(-w,-w, h,0);
+		frustum_verts_ws[4] = vol_centre + Vec4f(-w, w,-h,0);
+		frustum_verts_ws[5] = vol_centre + Vec4f( w, w,-h,0);
+		frustum_verts_ws[6] = vol_centre + Vec4f( w, w, h,0);
+		frustum_verts_ws[7] = vol_centre + Vec4f(-w, w, h,0);
+
+		if(current_scene->terrain_z_query_handler)
+		{
+			const float terrain_min_z = current_scene->terrain_z_query_handler->getMinTerrainZForRegion(frustum_verts_ws[0][0], frustum_verts_ws[0][1], 2*w);
+			for(int i=0; i<8; ++i)
+				(frustum_verts_ws[i])[2] = myMax((frustum_verts_ws[i])[2], terrain_min_z);
+		}
+
+		const float line_rad = frustum_verts_ws[0].getDist(frustum_verts_ws[4]) * 0.004f;
+		const Colour4f line_col(1,1,0,1);
+		addDebugLinesForFrustum(frustum_verts_ws, /*translation=*/Vec4f(0.f), line_rad, line_col);
+	}
 }
 
 

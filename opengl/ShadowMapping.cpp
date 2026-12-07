@@ -18,7 +18,10 @@ ShadowMapping::ShadowMapping()
 	for(int i=0; i<NUM_DYNAMIC_DEPTH_TEXTURES; ++i)
 		dynamic_cascade_bias_scale[i] = 0;
 	for(int i=0; i<NUM_STATIC_DEPTH_TEXTURES * 2; ++i)
+	{
 		static_cascade_bias_scale[i] = 0;
+		terrain_min_z[i] = -1.0e10f;
+	}
 }
 
 

@@ -628,6 +628,14 @@ struct CloudGPUSettings
 };
 
 
+class TerrainZQueryHandler
+{	
+public:
+	virtual ~TerrainZQueryHandler() {}
+	virtual float getMinTerrainZForRegion(float x, float y, float region_w) const = 0;
+};
+
+
 // The OpenGLEngine contains one or more OpenGLScenes.
 // An OpenGLScene is a set of objects, plus a camera transform, and associated information.
 // The current scene being rendered by the OpenGLEngine can be set with OpenGLEngine::setCurrentScene().
@@ -837,6 +845,8 @@ public:
 	std::set<Reference<GLLight>> lights;
 
 	HashedGrid2<GLLight*, std::hash<GLLight*>> light_grid;
+
+	TerrainZQueryHandler* terrain_z_query_handler; // Used for doing getMinTerrainZForRegion queries for shadow mapping.
 
 private:
 	float max_draw_dist;
@@ -1561,6 +1571,8 @@ public:
 
 
 	bool shouldUseSharedTextures() const; // For sharing D3D11 textures with OpenGL
+
+	void showShadowMappingDebugAABBs();
 	//----------------------------------------------------------------------------------------
 
 

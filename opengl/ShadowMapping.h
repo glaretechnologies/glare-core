@@ -68,8 +68,8 @@ public:
 	float dynamic_cascade_bias_scale[NUM_DYNAMIC_DEPTH_TEXTURES];
 	float static_cascade_bias_scale[NUM_STATIC_DEPTH_TEXTURES * 2];
 
-	int dynamic_w, dynamic_h;
-	int static_w, static_h;
+	int dynamic_w, dynamic_h; // Width and height of dynamic_depth_tex, in pixels.
+	int static_w, static_h; // Width and height of static_depth_tex textures, in pixels.
 	Reference<FrameBuffer> dynamic_frame_buffer;
 	Reference<OpenGLTexture> dynamic_depth_tex;
 	
@@ -79,6 +79,7 @@ public:
 	Reference<OpenGLTexture> static_depth_tex[2];
 
 	Vec4f vol_centres[NUM_STATIC_DEPTH_TEXTURES * 2];
+	float terrain_min_z[NUM_STATIC_DEPTH_TEXTURES * 2];
 };
 
 #ifdef _WIN32
