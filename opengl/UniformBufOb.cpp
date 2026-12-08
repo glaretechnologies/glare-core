@@ -28,7 +28,7 @@ UniformBufOb::~UniformBufOb()
 {
 	glDeleteBuffers(1, &handle);
 
-	OpenGLEngine::GPUMemAllocated(allocated_size);
+	OpenGLEngine::GPUMemFreed(allocated_size);
 }
 
 
@@ -53,6 +53,9 @@ void UniformBufOb::allocate(size_t size_B)
 	// "DRAW": The data store contents are modified by the application, and used as the source for GL drawing and image specification commands.
 	glBindBuffer(GL_UNIFORM_BUFFER, handle);
 	glBufferData(GL_UNIFORM_BUFFER, size_B, NULL, GL_DYNAMIC_DRAW); // allocate mem
+
+	if(this->allocated_size > 0)
+		OpenGLEngine::GPUMemFreed(this->allocated_size);
 
 	this->allocated_size = size_B;
 

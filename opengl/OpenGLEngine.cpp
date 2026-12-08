@@ -15330,6 +15330,57 @@ std::string OpenGLEngine::getDiagnostics() const
 }
 
 
+std::string OpenGLEngine::getTopTexturesDiagnostics(size_t max_num_textures) const
+{
+	struct TexEntry
+	{
+		const OpenGLTexture* tex;
+		size_t gpu_B;
+		size_t cpu_B;
+	};
+
+	std::vector<TexEntry> entries;
+	entries.reserve(opengl_textures.size());
+	for(auto it = opengl_textures.begin(); it != opengl_textures.end(); ++it)
+	{
+		const OpenGLTexture* tex = it->second.value.ptr();
+		if(tex)
+		{
+			TexEntry e;
+			e.tex = tex;
+			e.gpu_B = tex->getTotalStorageSizeB();
+			e.cpu_B = tex->texture_data.nonNull() ? tex->texture_data->totalCPUMemUsage() : 0;
+			entries.push_back(e);
+		}
+	}
+
+	std::sort(entries.begin(), entries.end(), [](const TexEntry& a, const TexEntry& b) {
+		return a.gpu_B > b.gpu_B;
+	});
+
+	std::string s;
+	const size_t n = myMin(entries.size(), max_num_textures);
+	for(size_t i = 0; i < n; ++i)
+	{
+		const OpenGLTexture* tex = entries[i].tex;
+		std::string name = FileUtils::getFilename(std::string(tex->key));
+		if(name.empty())
+			name = std::string(tex->key);
+		if(name.size() > 42)
+			name = name.substr(0, 39) + "...";
+
+		s += "  " + ::rightSpacePad(name, 44) +
+			::rightSpacePad(getMBSizeString(entries[i].gpu_B), 10) +
+			" " + toString(tex->xRes()) + "x" + toString(tex->yRes()) +
+			" " + std::string(textureFormatString(tex->getFormat()));
+		if(entries[i].cpu_B > 0)
+			s += " (CPU " + getMBSizeString(entries[i].cpu_B) + ")";
+		s += "\n";
+	}
+	return s;
+}
+
+
 OpenGLEngine::GPUPassTimes OpenGLEngine::getLastGPUPassTimes() const
 {
 	GPUPassTimes t;

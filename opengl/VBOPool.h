@@ -10,6 +10,7 @@ Copyright Glare Technologies Limited 2025 -
 #include <utils/ThreadSafeRefCounted.h>
 #include <utils/Reference.h>
 #include <utils/Mutex.h>
+#include <string>
 #include <vector>
 class VBO;
 
@@ -33,6 +34,10 @@ public:
 
 	size_t getLargestVBOSize() const { return size_info.empty() ? 0 : size_info.back().size; }
 
+	size_t getTotalMemUsageB() const;
+	size_t getUsedMemUsageB() const;
+	std::string getDiagnostics() const;
+
 	
 	struct VBOInfo
 	{
@@ -41,7 +46,7 @@ public:
 		bool used;
 	};
 	std::vector<VBOInfo> vbo_infos			GUARDED_BY(mutex);
-	Mutex mutex;
+	mutable Mutex mutex;
 
 	// For fast lookups of PBOs of a particular size.
 	struct SizeInfo

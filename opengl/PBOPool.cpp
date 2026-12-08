@@ -149,3 +149,48 @@ void PBOPool::pboBecameUnused(Reference<PBO> pbo)
 
 	pbo_infos[pbo->pool_index].used = false;
 }
+
+
+size_t PBOPool::getTotalMemUsageB() const
+{
+	Lock lock(mutex);
+
+	size_t sum = 0;
+	for(size_t i=0; i<pbo_infos.size(); ++i)
+		sum += pbo_infos[i].pbo->getSize();
+	return sum;
+}
+
+
+size_t PBOPool::getUsedMemUsageB() const
+{
+	Lock lock(mutex);
+
+	size_t sum = 0;
+	for(size_t i=0; i<pbo_infos.size(); ++i)
+		if(pbo_infos[i].used)
+			sum += pbo_infos[i].pbo->getSize();
+	return sum;
+}
+
+
+std::string PBOPool::getDiagnostics() const
+{
+	Lock lock(mutex);
+
+	size_t total_B = 0;
+	size_t used_B = 0;
+	size_t num_used = 0;
+	for(size_t i=0; i<pbo_infos.size(); ++i)
+	{
+		const size_t sz = pbo_infos[i].pbo->getSize();
+		total_B += sz;
+		if(pbo_infos[i].used)
+		{
+			used_B += sz;
+			num_used++;
+		}
+	}
+
+	return getMBSizeString(used_B) + " / " + getMBSizeString(total_B) + " (" + toString(num_used) + " / " + toString(pbo_infos.size()) + " used, max buf " + getNiceByteSize(getLargestPBOSize()) + ")";
+}

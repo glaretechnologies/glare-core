@@ -104,3 +104,48 @@ void VBOPool::vboBecameUnused(const Reference<VBO>& vbo)
 
 	vbo_infos[vbo->pool_index].used = false;
 }
+
+
+size_t VBOPool::getTotalMemUsageB() const
+{
+	Lock lock(mutex);
+
+	size_t sum = 0;
+	for(size_t i=0; i<vbo_infos.size(); ++i)
+		sum += vbo_infos[i].vbo->getSize();
+	return sum;
+}
+
+
+size_t VBOPool::getUsedMemUsageB() const
+{
+	Lock lock(mutex);
+
+	size_t sum = 0;
+	for(size_t i=0; i<vbo_infos.size(); ++i)
+		if(vbo_infos[i].used)
+			sum += vbo_infos[i].vbo->getSize();
+	return sum;
+}
+
+
+std::string VBOPool::getDiagnostics() const
+{
+	Lock lock(mutex);
+
+	size_t total_B = 0;
+	size_t used_B = 0;
+	size_t num_used = 0;
+	for(size_t i=0; i<vbo_infos.size(); ++i)
+	{
+		const size_t sz = vbo_infos[i].vbo->getSize();
+		total_B += sz;
+		if(vbo_infos[i].used)
+		{
+			used_B += sz;
+			num_used++;
+		}
+	}
+
+	return getMBSizeString(used_B) + " / " + getMBSizeString(total_B) + " (" + toString(num_used) + " / " + toString(vbo_infos.size()) + " used, max buf " + getNiceByteSize(getLargestVBOSize()) + ")";
+}

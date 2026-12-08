@@ -1430,6 +1430,7 @@ public:
 	GLMemUsage getTotalMemUsage() const;
 
 	std::string getDiagnostics() const;
+	std::string getTopTexturesDiagnostics(size_t max_num_textures) const;
 
 	// Try and enable profiling.  May not work on some platforms that don't support queries.
 	void setProfilingEnabled(bool enabled);
@@ -1672,11 +1673,20 @@ public:
 	void addProgram(OpenGLProgramRef);
 
 	glare::TaskManager* getMainTaskManager() { return main_task_manager; }
+	const glare::TaskManager* getMainTaskManager() const { return main_task_manager; }
+	const glare::TaskManager* getHighPriorityTaskManager() const { return high_priority_task_manager; }
+
+	uint64 getMaxTexCPUMemUsage() const { return max_tex_CPU_mem_usage; }
+	uint64 getMaxTexGPUMemUsage() const { return max_tex_GPU_mem_usage; }
+	size_t getNumUsedTextures() const { return opengl_textures.numUsedItems(); }
+	size_t getNumUnusedTextures() const { return opengl_textures.numUnusedItems(); }
+	size_t getNumTotalTextures() const { return opengl_textures.size(); }
 
 	void textureBecameUnused(OpenGLTexture* tex); // Threadsafe - can call from any thread.
 	void textureBecameUsed(const OpenGLTexture* tex);
 	static void GPUMemAllocated(size_t size);
 	static void GPUMemFreed(size_t size);
+	static size_t getTotalGPUMemAllocated();
 
 	GLuint allocTextureName();
 
@@ -1753,7 +1763,6 @@ private:
 	void finishBuildingProg(OpenGLProgram* prog);
 	void bindStandardTexturesToTextureUnits();
 	void bindStandardShadowMappingDepthTextures();
-	static size_t getTotalGPUMemAllocated();
 
 	static bool static_init_done;
 	bool init_succeeded;
