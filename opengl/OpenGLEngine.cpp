@@ -177,16 +177,11 @@ enum TextureUnitIndices
 	CIRRUS_TEX_TEXTURE_UNIT_INDEX,
 	CAUSTIC_TEXTURE_UNIT_INDEX, // A GL_TEXTURE_2D_ARRAY holding all the caustic animation frames.
 
-	CLOUD_SHAPE_TEXTURE_UNIT_INDEX,  // GL_TEXTURE_3D volumes, see CloudNoise.h.
-	CLOUD_DETAIL_TEXTURE_UNIT_INDEX,
-	CLOUD_TEXTURE_UNIT_INDEX,        // Half-res output of the cloud raymarch, read by the composite pass.
 	CLOUD_ENV_TEXTURE_UNIT_INDEX,    // Directional map of the clouds, read by reflective materials.
 
-	DETAIL_0_TEXTURE_UNIT_INDEX,
 	DETAIL_1_TEXTURE_UNIT_INDEX,
 	DETAIL_2_TEXTURE_UNIT_INDEX,
 	DETAIL_3_TEXTURE_UNIT_INDEX,
-	DETAIL_HEIGHTMAP_TEXTURE_UNIT_INDEX,
 	DETAIL_3_NORMAL_MAP_TEXTURE_UNIT_INDEX,
 
 	AURORA_TEXTURE_UNIT_INDEX,
@@ -196,10 +191,17 @@ enum TextureUnitIndices
 	SSAO_SPECULAR_TEXTURE_UNIT_INDEX,
 	PREPASS_COLOUR_TEXTURE_UNIT_INDEX,
 	PREPASS_NORMAL_TEXTURE_UNIT_INDEX,
-	PREPASS_DEPTH_TEXTURE_UNIT_INDEX
+	PREPASS_DEPTH_TEXTURE_UNIT_INDEX,
+
+	// Units only used when settings.volumetric_clouds_support is set.  These come last so that the units above fit in the
+	// 32 texture units that WebGL 2 guarantees, as the web client doesn't support volumetric clouds.
+	CLOUD_SHAPE_TEXTURE_UNIT_INDEX,  // GL_TEXTURE_3D volumes, see CloudNoise.h.
+	CLOUD_DETAIL_TEXTURE_UNIT_INDEX,
+	CLOUD_TEXTURE_UNIT_INDEX         // Half-res output of the cloud raymarch, read by the composite pass.
 };
 
 static_assert(COMBINED_ARRAY_TEXTURE_UNIT_INDEX - DIFFUSE_TEXTURE_UNIT_INDEX + 1 == OpenGLEngine::NUM_PHONG_TEXTURE_UNITS);
+static_assert(PREPASS_DEPTH_TEXTURE_UNIT_INDEX < 32); // GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS is only required to be at least 32 in WebGL 2.
 
 
 static inline uint32 indexTypeSizeBytes(GLenum index_type)
@@ -13210,12 +13212,10 @@ void OpenGLEngine::doSetStandardTextureUnitUniformsForBoundProgram(const OpenGLP
 
 	glUniform1i(program.uniform_locations.caustic_tex_location, CAUSTIC_TEXTURE_UNIT_INDEX);
 
-	glUniform1i(program.uniform_locations.detail_tex_0_location, DETAIL_0_TEXTURE_UNIT_INDEX);
 	glUniform1i(program.uniform_locations.detail_tex_1_location, DETAIL_1_TEXTURE_UNIT_INDEX);
 	glUniform1i(program.uniform_locations.detail_tex_2_location, DETAIL_2_TEXTURE_UNIT_INDEX);
 	glUniform1i(program.uniform_locations.detail_tex_3_location, DETAIL_3_TEXTURE_UNIT_INDEX);
 
-	glUniform1i(program.uniform_locations.detail_heightmap_0_location, DETAIL_HEIGHTMAP_TEXTURE_UNIT_INDEX);
 	glUniform1i(program.uniform_locations.detail_normal_map_3_location, DETAIL_3_NORMAL_MAP_TEXTURE_UNIT_INDEX);
 	
 	glUniform1i(program.uniform_locations.aurora_tex_location, AURORA_TEXTURE_UNIT_INDEX);
