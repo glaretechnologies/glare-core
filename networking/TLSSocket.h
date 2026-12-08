@@ -179,41 +179,41 @@ public:
 
 	// Read 1 or more bytes from the socket, up to a maximum of max_num_bytes.  Returns number of bytes read.
 	// Returns zero if connection was closed gracefully
-	size_t readSomeBytes(void* buffer, size_t max_num_bytes);
+	virtual size_t readSomeBytes(void* buffer, size_t max_num_bytes) override;
 
-	virtual void setNoDelayEnabled(bool enabled); // NoDelay option is off by default.
+	virtual void setNoDelayEnabled(bool enabled) override; // NoDelay option is off by default.
 
-	virtual void enableTCPKeepAlive(float period);
+	virtual void enableTCPKeepAlive(float period) override;
 
-	virtual void setAddressReuseEnabled(bool enabled);
+	virtual void setAddressReuseEnabled(bool enabled) override;
 
-	virtual void setTimeout(double s);
+	virtual void setTimeout(double s) override;
 
-	virtual IPAddress getOtherEndIPAddress() const { return plain_socket->getOtherEndIPAddress(); }
-	virtual int getOtherEndPort() const { return plain_socket->getOtherEndPort(); }
+	virtual IPAddress getOtherEndIPAddress() const override { return plain_socket->getOtherEndIPAddress(); }
+	virtual int getOtherEndPort() const override { return plain_socket->getOtherEndPort(); }
 
 
 	void readTo(void* buffer, size_t numbytes);
 	void readTo(void* buffer, size_t numbytes, FractionListener* frac);
 
 
-	bool readable(double timeout_s);
-	bool readable(EventFD& event_fd); // Block until either the socket is readable or the event_fd is signalled (becomes readable).
+	virtual bool readable(double timeout_s) override;
+	virtual bool readable(EventFD& event_fd) override; // Block until either the socket is readable or the event_fd is signalled (becomes readable).
 	// Returns true if the socket was readable, false if the event_fd was signalled.
 
 
 
 	//------------------------ InStream ---------------------------------
-	virtual int32 readInt32();
-	virtual uint32 readUInt32();
-	virtual void readData(void* buf, size_t num_bytes);
-	virtual bool endOfStream();
+	virtual int32 readInt32() override;
+	virtual uint32 readUInt32() override;
+	virtual void readData(void* buf, size_t num_bytes) override;
+	virtual bool endOfStream() override;
 	//------------------------------------------------------------------
 
 	//------------------------ OutStream --------------------------------
-	virtual void writeInt32(int32 x);
-	virtual void writeUInt32(uint32 x);
-	virtual void writeData(const void* data, size_t num_bytes);
+	virtual void writeInt32(int32 x) override;
+	virtual void writeUInt32(uint32 x) override;
+	virtual void writeData(const void* data, size_t num_bytes) override;
 	//------------------------------------------------------------------
 
 	struct tls* getTLSContext() { return tls_context->context; }
