@@ -724,6 +724,7 @@ void main()
 		{
 			// Total internal reflection
 
+#if WATER_DO_SCREENSPACE_REFL_AND_REFR
 			// image coordinates of this fragment
 			float px = pos_cs.x / -pos_cs.z * l_over_w + 0.5;
 			float py = pos_cs.y / -pos_cs.z * l_over_h + 0.5;
@@ -823,6 +824,10 @@ void main()
 					sundir_ws.xyz, sun_spec_rad_times_solid_angle.xyz, sky_av_spec_rad.xyz, reflected_seg_sun_vis);
 
 			col = colourForUnderwaterPoint(refracted_hitpos_ws, refracted_px, refracted_py, cam_to_ground_hit_dist, water_to_ground_sun_d, inscattering);
+#else // else if !WATER_DO_SCREENSPACE_REFL_AND_REFR:
+			// No main colour and depth copies to trace against, so use the same constant underwater colour as the above-water case.
+			col = vec3(0.004, 0.015, 0.03);
+#endif
 		}
 		else // else if not totally internally reflected:
 		{
@@ -833,7 +838,11 @@ void main()
 			float px = refracted_dir_cs.x / -refracted_dir_cs.z * l_over_w + 0.5;
 			float py = refracted_dir_cs.y / -refracted_dir_cs.z * l_over_h + 0.5;
 
+#if WATER_DO_SCREENSPACE_REFL_AND_REFR
 			vec3 src_col = textureLod(main_colour_texture, vec2(px, py), /*lod=*/0.0).xyz; // Get colour value at refracted ground position.
+#else
+			vec3 src_col = envReflectedRadiance(refracted_dir_ws, roughness); // No main colour copy to read, so just see the sky through the surface.
+#endif
 
 			col = src_col;
 		}
