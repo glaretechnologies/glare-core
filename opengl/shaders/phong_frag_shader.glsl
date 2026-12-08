@@ -196,17 +196,6 @@ float getDepthFromDepthTexture(vec2 pos_ss)
 }
 #endif // DECAL
 
-#if SSAO_SUPPORT
-vec3 readNormalFromPrepassNormalTexture(ivec2 px_coords)
-{
-#if NORMAL_TEXTURE_IS_UINT
-	return oct_to_float32x3(unorm8x3_to_snorm12x2(texelFetch(prepass_normal_tex, px_coords, /*mip level=*/0))); // Read normal from normal texture
-#else
-	return oct_to_float32x3(unorm8x3_to_snorm12x2(texelFetch(prepass_normal_tex, px_coords, /*mip level=*/0).xyz)); // Read normal from normal texture
-#endif
-}
-#endif
-
 
 vec3 removeComponentInDir(vec3 v, vec3 unit_dir)
 {
