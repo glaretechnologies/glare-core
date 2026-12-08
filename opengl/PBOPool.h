@@ -27,16 +27,16 @@ See 'patches/using single VBO and PBO for async uploads.diff'.
 class PBOPool : public ThreadSafeRefCounted
 {
 public:
-	PBOPool();
+	explicit PBOPool(bool low_memory_mode);
 	~PBOPool();
 
-	// Threadsafe
+	// Threadsafe (note: on-demand PBO allocation for size_B > largest pooled size must be called on the OpenGL context thread).
 	Reference<PBO> getUnusedVBO(size_t size_B);
 
 	// Threadsafe
 	void pboBecameUnused(Reference<PBO> pbo);
 
-	size_t getLargestPBOSize() const { return size_info.empty() ? 0 : size_info.back().size; }
+	size_t getLargestPBOSize() const;
 
 	size_t getTotalMemUsageB() const;
 	size_t getUsedMemUsageB() const;
@@ -59,4 +59,10 @@ private:
 		size_t offset;
 	};
 	std::vector<SizeInfo> size_info;
+
+	size_t max_on_demand_size_B;
+	size_t max_on_demand_in_flight;
+	size_t num_on_demand_in_flight			GUARDED_BY(mutex);
+	size_t on_demand_mem_usage_B			GUARDED_BY(mutex);
+	size_t total_on_demand_allocs			GUARDED_BY(mutex);
 };

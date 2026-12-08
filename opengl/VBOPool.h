@@ -23,16 +23,16 @@ For asynchronous mesh geometry uploads.
 class VBOPool : public ThreadSafeRefCounted
 {
 public:
-	VBOPool(GLenum buffer_type);
+	explicit VBOPool(GLenum buffer_type, bool low_memory_mode);
 	~VBOPool();
 
-	// Threadsafe
+	// Threadsafe (note: on-demand VBO allocation for size_B > largest pooled size must be called on the OpenGL context thread).
 	Reference<VBO> getUnusedVBO(size_t size_B);
 
 	// Threadsafe
 	void vboBecameUnused(const Reference<VBO>& vbo);
 
-	size_t getLargestVBOSize() const { return size_info.empty() ? 0 : size_info.back().size; }
+	size_t getLargestVBOSize() const;
 
 	size_t getTotalMemUsageB() const;
 	size_t getUsedMemUsageB() const;
@@ -48,11 +48,19 @@ public:
 	std::vector<VBOInfo> vbo_infos			GUARDED_BY(mutex);
 	mutable Mutex mutex;
 
-	// For fast lookups of PBOs of a particular size.
+	// For fast lookups of VBOs of a particular size.
 	struct SizeInfo
 	{
 		size_t size;
 		size_t offset;
 	};
 	std::vector<SizeInfo> size_info;
+
+private:
+	GLenum buffer_type;
+	size_t max_on_demand_size_B;
+	size_t max_on_demand_in_flight;
+	size_t num_on_demand_in_flight			GUARDED_BY(mutex);
+	size_t on_demand_mem_usage_B			GUARDED_BY(mutex);
+	size_t total_on_demand_allocs			GUARDED_BY(mutex);
 };
