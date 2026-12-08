@@ -77,7 +77,7 @@ GLUITextButton::GLUITextButton(GLUI& glui_, const std::string& button_text_, con
 
 	makeTextView(/*visible=*/true);
 
-	this->setFixedDimsPx(max(fixed_size, Vec2f(glui->getDevIndepPixelWidthForUIWidth(rect.getWidths().x), glui->getDevIndepPixelWidthForUIWidth(rect.getWidths().y))));
+	this->setFixedDimsPx(max(args.fixed_size,Vec2f(glui->getDevIndepPixelWidthForUIWidth(rect.getWidths().x), glui->getDevIndepPixelWidthForUIWidth(rect.getWidths().y))));
 
 	// An expanding button fills the space given to it by setAvailableRegionDims().
 	if(args.sizing_type_x == SizingType_Expanding)
