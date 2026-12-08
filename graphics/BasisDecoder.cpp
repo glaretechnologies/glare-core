@@ -81,6 +81,12 @@ Reference<Map2D> BasisDecoder::decodeFromBuffer(const void* data, size_t size, g
 		if(((size_t)image_0_info.m_orig_width * (size_t)image_0_info.m_orig_height * (size_t)num_images) > max_num_pixels)
 			throw ImFormatExcep("invalid width, height, num_images: (too many pixels): " + toString(image_0_info.m_orig_width) + ", " + toString(image_0_info.m_orig_height));
 
+		// If max_dim is specified, skip top MIP levels so that the decoded base level fits within max_dim.
+		const uint32 first_mip_level = (uint32)TextureData::computeFirstMipLevelForMaxDim(image_0_info.m_orig_width, image_0_info.m_orig_height, num_mip_levels, options.max_dim);
+		const uint32 out_W = myMax<uint32>(1, image_0_info.m_orig_width  >> first_mip_level);
+		const uint32 out_H = myMax<uint32>(1, image_0_info.m_orig_height >> first_mip_level);
+		const uint32 out_num_mip_levels = num_mip_levels - first_mip_level;
+
 		OpenGLTextureFormat format;
 		basist::transcoder_texture_format dest_basis_format;
 		if(!image_0_info.m_alpha_flag) // If no alpha:
@@ -112,12 +118,12 @@ Reference<Map2D> BasisDecoder::decodeFromBuffer(const void* data, size_t size, g
 
 		const bool multi_frame = texture_type == basist::cBASISTexTypeVideoFrames; // Is this transcoded from an animated GIF?
 
-		CompressedImageRef image = new CompressedImage(image_0_info.m_orig_width, image_0_info.m_orig_height, format);
+		CompressedImageRef image = new CompressedImage(out_W, out_H, format);
 		if(mem_allocator)
 			image->setAllocator(mem_allocator);
 		image->texture_data->num_frames = multi_frame ? num_images : 1;
-		image->texture_data->W = image_0_info.m_orig_width;
-		image->texture_data->H = image_0_info.m_orig_height;
+		image->texture_data->W = out_W;
+		image->texture_data->H = out_H;
 		image->texture_data->D = multi_frame ? 1 : num_images;
 		image->texture_data->num_array_images = (texture_type == basist::cBASISTexType2DArray) ? num_images : 0;
 
@@ -132,22 +138,23 @@ Reference<Map2D> BasisDecoder::decodeFromBuffer(const void* data, size_t size, g
 		const size_t bytes_per_block = bytesPerBlock(image->texture_data->format);
 
 		// Build level_offsets (byte offset of each MIP level in mipmap_data)
-		image->texture_data->level_offsets.resize(num_mip_levels);
+		image->texture_data->level_offsets.resize(out_num_mip_levels);
 		size_t offset = 0;
-		for(uint32 lvl=0; lvl<num_mip_levels; ++lvl)
+		for(uint32 dst_lvl=0; dst_lvl<out_num_mip_levels; ++dst_lvl)
 		{
+			const uint32 src_lvl = first_mip_level + dst_lvl;
 			basist::basisu_image_level_info level_info;
-			transcoder.get_image_level_info(data, (uint32)size, level_info, /*image index=*/0, lvl);
+			transcoder.get_image_level_info(data, (uint32)size, level_info, /*image index=*/0, src_lvl);
 
-			const size_t expected_num_blocks = TextureData::computeNum4PixelBlocksForLevel(image_0_info.m_orig_width, image_0_info.m_orig_height, lvl);
+			const size_t expected_num_blocks = TextureData::computeNum4PixelBlocksForLevel(out_W, out_H, dst_lvl);
 			if(level_info.m_total_blocks != expected_num_blocks)
 				throw glare::Exception("Unexpected level_info.m_total_blocks.");
 
 			const size_t single_im_level_size_B = level_info.m_total_blocks * bytes_per_block; // For a single image
 			const size_t total_level_size_B = single_im_level_size_B * (multi_frame ? 1 : num_images);
 
-			image->texture_data->level_offsets[lvl].offset = offset;
-			image->texture_data->level_offsets[lvl].level_size = total_level_size_B;
+			image->texture_data->level_offsets[dst_lvl].offset = offset;
+			image->texture_data->level_offsets[dst_lvl].level_size = total_level_size_B;
 
 			offset += total_level_size_B;
 		}
@@ -199,21 +206,22 @@ Reference<Map2D> BasisDecoder::decodeFromBuffer(const void* data, size_t size, g
 		|       level_size[0]               |       level_size[1]     |
 		offset[0]                        offset[1]                offset[2]
 		*/
-		for(uint32 lvl=0; lvl<num_mip_levels; ++lvl)
+		for(uint32 dst_lvl=0; dst_lvl<out_num_mip_levels; ++dst_lvl)
 		{
+			const uint32 src_lvl = first_mip_level + dst_lvl;
 			for(uint32 im = 0; im < num_images; ++im)
 			{
 				size_t image_level_size_B;
 				size_t dest_offset_B;
 				if(multi_frame)
 				{
-					image_level_size_B = image->texture_data->level_offsets[lvl].level_size;
-					dest_offset_B      = image->texture_data->level_offsets[lvl].offset + image->texture_data->frame_size_B * im;
+					image_level_size_B = image->texture_data->level_offsets[dst_lvl].level_size;
+					dest_offset_B      = image->texture_data->level_offsets[dst_lvl].offset + image->texture_data->frame_size_B * im;
 				}
 				else
 				{
-					image_level_size_B = image->texture_data->level_offsets[lvl].level_size / num_images;
-					dest_offset_B      = image->texture_data->level_offsets[lvl].offset + image_level_size_B * im;
+					image_level_size_B = image->texture_data->level_offsets[dst_lvl].level_size / num_images;
+					dest_offset_B      = image->texture_data->level_offsets[dst_lvl].offset + image_level_size_B * im;
 				}
 
 
@@ -226,7 +234,7 @@ Reference<Map2D> BasisDecoder::decodeFromBuffer(const void* data, size_t size, g
 				const uint32 output_num_blocks = (uint32)(image_level_size_B / bytes_per_block);
 
 				if(!transcoder.transcode_image_level(data, (uint32)size,
-					/*image_index=*/im, /*level index=*/lvl, (void*)dest_output_blocks, output_num_blocks,
+					/*image_index=*/im, /*level index=*/src_lvl, (void*)dest_output_blocks, output_num_blocks,
 					dest_basis_format // Target texture format.
 				))
 					throw glare::Exception("transcode_image_level failed.");
@@ -547,6 +555,62 @@ void BasisDecoder::test()
 			testAssert(com_im->texture_data->frame_end_times.size() == 0); // Should be zero as frame_durations_equal is true
 
 			testAssert(com_im->texture_data->format == OpenGLTextureFormat::Format_Compressed_DXT_SRGB_Uint8);
+
+			// Test max_dim mip-skipping on animated/multi-frame texture (184x256 -> 92x128, skipping level 0)
+			BasisDecoder::BasisDecoderOptions cap_opts;
+			cap_opts.max_dim = 128;
+			Reference<Map2D> im_capped = BasisDecoder::decode(TestUtils::getTestReposDir() + "/testfiles/basis/Mn6q_gif_6064408626532220094_lod1.basis", /*allocator=*/nullptr, cap_opts);
+			testAssert(im_capped->getMapWidth() == 92);
+			testAssert(im_capped->getMapHeight() == 128);
+			CompressedImage* com_cap = im_capped.downcastToPtr<CompressedImage>();
+			testAssert(com_cap->texture_data->level_offsets.size() == 8);
+			testAssert(com_cap->texture_data->numFrames() == 20);
+			testAssert(com_cap->texture_data->frame_size_B == com_cap->texture_data->mipmap_data.size() / 20);
+			testAssert(com_cap->texture_data->recip_frame_duration == 1.0 / expected_frame_time);
+			for(size_t f = 0; f < 20; ++f)
+				for(size_t k = 0; k < 8; ++k)
+				{
+					const size_t sz = com_cap->texture_data->level_offsets[k].level_size;
+					testAssert(sz == com_im->texture_data->level_offsets[k + 1].level_size);
+					const uint8* full_ptr = com_im->texture_data->mipmap_data.data() + f * com_im->texture_data->frame_size_B + com_im->texture_data->level_offsets[k + 1].offset;
+					const uint8* cap_ptr  = com_cap->texture_data->mipmap_data.data() + f * com_cap->texture_data->frame_size_B + com_cap->texture_data->level_offsets[k].offset;
+					testAssert(std::memcmp(full_ptr, cap_ptr, sz) == 0);
+				}
+		}
+
+		//----------------------------------- Test TextureData::computeFirstMipLevelForMaxDim -------------------------------------------
+		{
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(4096, 4096, 13, 0)    == 0); // Unlimited
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(1024, 1024, 11, 1024) == 0); // Already <= max_dim
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(4096, 4096, 13, 1024) == 2); // 4096 -> 1024
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(4096, 2052, 13, 1024) == 3); // Skips 2048x1026 and 1024x513 to valid 512x256
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(3000, 2000, 12, 1024) == 1); // Falls back to smallest mult-of-4 level 1500x1000
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(4092, 4092, 13, 1024) == 0); // No lower mult-of-4 level -> safely stays at 0
+			testAssert(TextureData::computeFirstMipLevelForMaxDim(4096, 4096, 1,  1024) == 0); // Single mip level -> stays at 0
+		}
+
+		//----------------------------------- Test max_dim mip-skipping on 2D array texture -------------------------------------------
+		{
+			Reference<Map2D> im_full = BasisDecoder::decode(TestUtils::getTestReposDir() + "/testfiles/basis/chunk_basis_array_texture.basis");
+			BasisDecoder::BasisDecoderOptions cap_opts;
+			cap_opts.max_dim = 32; // 128x128 -> 32x32 (skip 2 levels)
+			Reference<Map2D> im_cap = BasisDecoder::decode(TestUtils::getTestReposDir() + "/testfiles/basis/chunk_basis_array_texture.basis", /*allocator=*/nullptr, cap_opts);
+			testAssert(im_cap->getMapWidth() == 32);
+			testAssert(im_cap->getMapHeight() == 32);
+			CompressedImage* com_full = im_full.downcastToPtr<CompressedImage>();
+			CompressedImage* com_cap  = im_cap.downcastToPtr<CompressedImage>();
+			testAssert(com_cap->texture_data->level_offsets.size() == 6);
+			testAssert(com_cap->texture_data->D == 6);
+			testAssert(com_cap->texture_data->num_array_images == 6);
+			for(size_t k = 0; k < 6; ++k)
+			{
+				const size_t sz = com_cap->texture_data->level_offsets[k].level_size;
+				testAssert(sz == com_full->texture_data->level_offsets[k + 2].level_size);
+				testAssert(std::memcmp(
+					com_full->texture_data->mipmap_data.data() + com_full->texture_data->level_offsets[k + 2].offset,
+					com_cap->texture_data->mipmap_data.data() + com_cap->texture_data->level_offsets[k].offset,
+					sz) == 0);
+			}
 		}
 		
 	}

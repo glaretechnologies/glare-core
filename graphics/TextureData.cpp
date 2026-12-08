@@ -274,6 +274,37 @@ size_t TextureData::computeStorageSizeB(size_t W, size_t H, OpenGLTextureFormat 
 }
 
 
+size_t TextureData::computeFirstMipLevelForMaxDim(size_t orig_W, size_t orig_H, size_t num_mip_levels, size_t max_dim)
+{
+	// max_dim == 0 means no maximum dimension value, so keep all MIP levels.
+	if(max_dim == 0 || num_mip_levels <= 1)
+		return 0;
+
+	// Find the highest-resolution (smallest index) MIP level whose dimensions are <= max_dim and still valid
+	// (preserving multiple-of-4 dimensions required by WebGL compressed textures whenever the original was a multiple of 4).
+	// If no valid level fits within max_dim (e.g. 3000x2000 -> 1500x1000, after which no smaller level is mult-of-4),
+	// fall back to the smallest valid level (or 0 if none).
+	const bool orig_mult_of_4 = ((orig_W % 4) == 0) && ((orig_H % 4) == 0);
+	size_t best_lvl = 0; // Best (smallest) valid (multiple-of-4 when orig_mult_of_4) level found so far; not necessarily <= max_dim if no valid level fits within max_dim.
+	for(size_t lvl = 0; lvl < num_mip_levels; ++lvl)
+	{
+		const size_t w = myMax<size_t>(1, orig_W >> lvl);
+		const size_t h = myMax<size_t>(1, orig_H >> lvl);
+		if(lvl > 0 && (w < 4 || h < 4))
+			break;
+
+		const bool valid = !orig_mult_of_4 || (((w % 4) == 0) && ((h % 4) == 0));
+		if(valid)
+		{
+			best_lvl = lvl;
+			if(w <= max_dim && h <= max_dim)
+				break; // Found the highest-resolution valid level that fits within max_dim; stop so we don't downscale further than necessary.
+		}
+	}
+	return best_lvl;
+}
+
+
 ArrayRef<uint8> TextureData::getDataArrayRef() const
 {
 	if(!mipmap_data.empty())

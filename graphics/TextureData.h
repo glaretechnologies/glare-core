@@ -99,6 +99,7 @@ public:
 	static size_t computeNumMipLevels(size_t W, size_t H);
 	static size_t computeNum4PixelBlocksForLevel(size_t base_W, size_t base_H, size_t level);
 	static size_t computeStorageSizeB(size_t W, size_t H, OpenGLTextureFormat format, bool include_mip_levels);
+	static size_t computeFirstMipLevelForMaxDim(size_t orig_W, size_t orig_H, size_t num_mip_levels, size_t max_dim);
 
 	ArrayRef<uint8> getDataArrayRef() const;
 	

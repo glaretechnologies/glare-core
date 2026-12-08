@@ -25,8 +25,9 @@ public:
 
 	struct BasisDecoderOptions
 	{
-		BasisDecoderOptions() : ETC_support(false) {}
+		BasisDecoderOptions() : ETC_support(false), max_dim(0) {}
 		bool ETC_support;
+		size_t max_dim; // If > 0, skip top MIP levels so output width and height are <= max_dim (when possible while preserving WebGL multiple-of-4 dimensions).
 	};
 
 	// throws ImFormatExcep on failure

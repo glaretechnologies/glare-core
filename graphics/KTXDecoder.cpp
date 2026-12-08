@@ -62,10 +62,16 @@ static uint8 ktx2_file_id[12] = { 0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB
 // throws ImFormatExcep on failure
 Reference<Map2D> KTXDecoder::decode(const std::string& path, glare::Allocator* mem_allocator)
 {
+	return decode(path, mem_allocator, KTXDecoderOptions());
+}
+
+
+Reference<Map2D> KTXDecoder::decode(const std::string& path, glare::Allocator* mem_allocator, const KTXDecoderOptions& options)
+{
 	try
 	{
 		MemMappedFile file(path);
-		return decodeFromBuffer(file.fileData(), file.fileSize(), mem_allocator);
+		return decodeFromBuffer(file.fileData(), file.fileSize(), mem_allocator, options);
 	}
 	catch(glare::Exception& e)
 	{
@@ -75,6 +81,12 @@ Reference<Map2D> KTXDecoder::decode(const std::string& path, glare::Allocator* m
 
 
 Reference<Map2D> KTXDecoder::decodeFromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator)
+{
+	return decodeFromBuffer(data, size, mem_allocator, KTXDecoderOptions());
+}
+
+
+Reference<Map2D> KTXDecoder::decodeFromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator, const KTXDecoderOptions& options)
 {
 	try
 	{
@@ -160,20 +172,25 @@ Reference<Map2D> KTXDecoder::decodeFromBuffer(const void* data, size_t size, gla
 		else
 			throw glare::Exception("unhandled glInternalFormat: " + toString(glInternalFormat));
 
-		CompressedImageRef image = new CompressedImage(pixelWidth, pixelHeight, format);
+		const uint32 first_mip_level = (uint32)TextureData::computeFirstMipLevelForMaxDim(pixelWidth, pixelHeight, use_num_mipmap_levels, options.max_dim);
+		const uint32 out_W = myMax<uint32>(1, pixelWidth  >> first_mip_level);
+		const uint32 out_H = myMax<uint32>(1, pixelHeight >> first_mip_level);
+		const uint32 out_num_mipmap_levels = use_num_mipmap_levels - first_mip_level;
+
+		CompressedImageRef image = new CompressedImage(out_W, out_H, format);
 		image->setAllocator(mem_allocator);
-		image->texture_data->level_offsets.resize(use_num_mipmap_levels);
+		image->texture_data->level_offsets.resize(out_num_mipmap_levels);
 
 
 		// Compute level offsets and total data size.
 		size_t offset = 0;
-		for(uint32 lvl = 0; lvl < use_num_mipmap_levels; ++lvl)
+		for(uint32 dst_lvl = 0; dst_lvl < out_num_mipmap_levels; ++dst_lvl)
 		{
-			const size_t expected_blocks = TextureData::computeNum4PixelBlocksForLevel(pixelWidth, pixelHeight, lvl);
+			const size_t expected_blocks = TextureData::computeNum4PixelBlocksForLevel(out_W, out_H, dst_lvl);
 			const size_t expected_level_size = expected_blocks * bytesPerBlock(image->texture_data->format);
 
-			image->texture_data->level_offsets[lvl].offset = offset;
-			image->texture_data->level_offsets[lvl].level_size = expected_level_size;
+			image->texture_data->level_offsets[dst_lvl].offset = offset;
+			image->texture_data->level_offsets[dst_lvl].level_size = expected_level_size;
 
 			offset += expected_level_size;
 		}
@@ -185,17 +202,26 @@ Reference<Map2D> KTXDecoder::decodeFromBuffer(const void* data, size_t size, gla
 		MutableArrayRef<uint8> data_ref(image->texture_data->mipmap_data.data(), image->texture_data->mipmap_data.size());
 
 		// for each mipmap_level in numberOfMipmapLevels
-		for(uint32 lvl = 0; lvl < use_num_mipmap_levels; ++lvl)
+		for(uint32 src_lvl = 0; src_lvl < use_num_mipmap_levels; ++src_lvl)
 		{
 			const uint32 image_size = readUInt32(file, swap_endianness);
+			const size_t expected_src_level_size = TextureData::computeNum4PixelBlocksForLevel(pixelWidth, pixelHeight, src_lvl) * bytesPerBlock(image->texture_data->format);
 
-			if(image_size != image->texture_data->level_offsets[lvl].level_size)
+			if(image_size != expected_src_level_size)
 				throw glare::Exception("Unexpected mip image size.");
 
 			if(!file.canReadNBytes((size_t)image_size))
 				throw glare::Exception("MIP image size is too large");
 
-			file.readDataChecked(/*dest buf=*/data_ref, /*dest offset=*/image->texture_data->level_offsets[lvl].offset, image_size);
+			if(src_lvl < first_mip_level)
+			{
+				file.advanceReadIndex((size_t)image_size);
+			}
+			else
+			{
+				const uint32 dst_lvl = src_lvl - first_mip_level;
+				file.readDataChecked(/*dest buf=*/data_ref, /*dest offset=*/image->texture_data->level_offsets[dst_lvl].offset, image_size);
+			}
 
 			// Skip mipPadding
 			file.setReadIndex(Maths::roundUpToMultipleOfPowerOf2(file.getReadIndex(), (size_t)4));
@@ -213,10 +239,16 @@ Reference<Map2D> KTXDecoder::decodeFromBuffer(const void* data, size_t size, gla
 // See http://github.khronos.org/KTX-Specification/
 Reference<Map2D> KTXDecoder::decodeKTX2(const std::string& path, glare::Allocator* mem_allocator)
 {
+	return decodeKTX2(path, mem_allocator, KTXDecoderOptions());
+}
+
+
+Reference<Map2D> KTXDecoder::decodeKTX2(const std::string& path, glare::Allocator* mem_allocator, const KTXDecoderOptions& options)
+{
 	try
 	{
 		MemMappedFile file(path);
-		return decodeKTX2FromBuffer(file.fileData(), file.fileSize(), mem_allocator);
+		return decodeKTX2FromBuffer(file.fileData(), file.fileSize(), mem_allocator, options);
 	}
 	catch(glare::Exception& e)
 	{
@@ -226,6 +258,12 @@ Reference<Map2D> KTXDecoder::decodeKTX2(const std::string& path, glare::Allocato
 
 
 Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator)
+{
+	return decodeKTX2FromBuffer(data, size, mem_allocator, KTXDecoderOptions());
+}
+
+
+Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator, const KTXDecoderOptions& options)
 {
 	try
 	{
@@ -346,25 +384,32 @@ Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size,
 		else
 			throw glare::Exception("Unhandled vkFormat " + toString(vkFormat) + ".");
 
-		CompressedImageRef image = new CompressedImage(pixelWidth, pixelHeight, format);
+		const uint32 first_mip_level = (uint32)TextureData::computeFirstMipLevelForMaxDim(pixelWidth, pixelHeight, use_num_mipmap_levels, options.max_dim);
+		const uint32 out_W = myMax<uint32>(1, pixelWidth  >> first_mip_level);
+		const uint32 out_H = myMax<uint32>(1, pixelHeight >> first_mip_level);
+
+		CompressedImageRef image = new CompressedImage(out_W, out_H, format);
 		image->setAllocator(mem_allocator);
 
 		// Build level_offsets.  These are the offsets within a single frame: for a multi-frame (animated) texture, mipmap_data holds all MIP levels of frame 0, 
 		// then all MIP levels of frame 1, etc. (see TextureData.h), while the KTX2 file holds all frames of MIP level 0, then all frames of MIP level 1, etc.
 		size_t offset = 0;
-		for(size_t i=0; i<use_num_mipmap_levels; ++i)
+		for(size_t src_lvl=0; src_lvl<use_num_mipmap_levels; ++src_lvl)
 		{
-			const size_t expected_blocks = TextureData::computeNum4PixelBlocksForLevel(pixelWidth, pixelHeight, i);
+			const size_t expected_blocks = TextureData::computeNum4PixelBlocksForLevel(pixelWidth, pixelHeight, src_lvl);
 			const size_t frame_level_size = expected_blocks * bytesPerBlock(image->texture_data->format); // Size of the level for a single frame.  pixelWidth * pixelHeight is bounded above, so this doesn't overflow.
-			if(level_data[i].uncompressedByteLength != (uint64)frame_level_size * (uint64)num_frames) // Use 64-bit maths, as size_t may be 32-bit (e.g. in Emscripten)
+			if(level_data[src_lvl].uncompressedByteLength != (uint64)frame_level_size * (uint64)num_frames) // Use 64-bit maths, as size_t may be 32-bit (e.g. in Emscripten)
 				throw glare::Exception("Unexpected mip image size.");
 
-			TextureData::LevelOffsetData tex_level_data;
-			tex_level_data.offset = offset; // Compute offset we will store at
-			tex_level_data.level_size = frame_level_size;
-			image->texture_data->level_offsets.push_back(tex_level_data);
+			if(src_lvl >= first_mip_level)
+			{
+				TextureData::LevelOffsetData tex_level_data;
+				tex_level_data.offset = offset; // Compute offset we will store at
+				tex_level_data.level_size = frame_level_size;
+				image->texture_data->level_offsets.push_back(tex_level_data);
 
-			offset += frame_level_size;
+				offset += frame_level_size;
+			}
 		}
 
 		const size_t frame_size = offset;
@@ -388,16 +433,18 @@ Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size,
 		std::vector<uint8> multi_frame_level_buf; // For multi-frame textures, the data for all frames of the current MIP level, before it is copied to the frame-major layout.
 
 		// Read mip levels in reverse order, since lowest level mipmap (smallest) should be first in file.
-		for(int lvl = (int)use_num_mipmap_levels - 1; lvl >= 0; --lvl)
+		// Skipped top levels (< first_mip_level) are not read or ZSTD-decompressed.
+		for(int src_lvl = (int)use_num_mipmap_levels - 1; src_lvl >= (int)first_mip_level; --src_lvl)
 		{
-			file.setReadIndex(level_data[lvl].byteOffset); // TODO: check this has a reasonable value - past header etc.
+			const size_t dst_lvl = (size_t)src_lvl - first_mip_level;
+			file.setReadIndex(level_data[src_lvl].byteOffset); // TODO: check this has a reasonable value - past header etc.
 
-			const size_t level_size = level_data[lvl].uncompressedByteLength; // Size for all frames.  Bounded by total_size check above.
+			const size_t level_size = level_data[src_lvl].uncompressedByteLength; // Size for all frames.  Bounded by total_size check above.
 
 			// For a single frame, read directly into mipmap_data.  Otherwise read into multi_frame_level_buf.
 			if(num_frames > 1)
 				multi_frame_level_buf.resize(level_size);
-			MutableArrayRef<uint8> level_dest = (num_frames == 1) ? data_ref.getSliceChecked(image->texture_data->level_offsets[lvl].offset, level_size) : MutableArrayRef<uint8>(multi_frame_level_buf);
+			MutableArrayRef<uint8> level_dest = (num_frames == 1) ? data_ref.getSliceChecked(image->texture_data->level_offsets[dst_lvl].offset, level_size) : MutableArrayRef<uint8>(multi_frame_level_buf);
 
 			if(supercompressionScheme == 0) // If no compression:
 			{
@@ -405,17 +452,17 @@ Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size,
 			}
 			else if(supercompressionScheme == 2) // ZSTD compression:
 			{
-				if(!file.canReadNBytes(level_data[lvl].byteLength)) // Check compressed_size is valid, while taking care with wraparound
+				if(!file.canReadNBytes(level_data[src_lvl].byteLength)) // Check compressed_size is valid, while taking care with wraparound
 					throw glare::Exception("Compressed size is too large.");
 
-				const uint64 decompressed_size = ZSTD_getFrameContentSize(file.currentReadPtr(), level_data[lvl].byteLength);
+				const uint64 decompressed_size = ZSTD_getFrameContentSize(file.currentReadPtr(), level_data[src_lvl].byteLength);
 				if(decompressed_size == ZSTD_CONTENTSIZE_UNKNOWN || decompressed_size == ZSTD_CONTENTSIZE_ERROR)
 					throw glare::Exception("Failed to get decompressed_size");
 
 				if(decompressed_size != level_size)
 					throw glare::Exception("decompressed_size did not match uncompressedByteLength");
 
-				const size_t res = ZSTD_decompress(/*dest=*/level_dest.data(), /*dest capacity=*/level_dest.size(), /*src=*/file.currentReadPtr(), /*compressed size=*/level_data[lvl].byteLength);
+				const size_t res = ZSTD_decompress(/*dest=*/level_dest.data(), /*dest capacity=*/level_dest.size(), /*src=*/file.currentReadPtr(), /*compressed size=*/level_data[src_lvl].byteLength);
 				if(ZSTD_isError(res))
 					throw glare::Exception("Decompression of buffer failed: " + toString(res));
 				if(res < decompressed_size)
@@ -430,9 +477,9 @@ Reference<Map2D> KTXDecoder::decodeKTX2FromBuffer(const void* data, size_t size,
 			// Copy each frame's data for this level to its place in mipmap_data.
 			if(num_frames > 1)
 			{
-				const size_t frame_level_size = image->texture_data->level_offsets[lvl].level_size;
+				const size_t frame_level_size = image->texture_data->level_offsets[dst_lvl].level_size;
 				for(size_t f=0; f<num_frames; ++f)
-					std::memcpy(image->texture_data->mipmap_data.data() + f * frame_size + image->texture_data->level_offsets[lvl].offset, multi_frame_level_buf.data() + f * frame_level_size, frame_level_size);
+					std::memcpy(image->texture_data->mipmap_data.data() + f * frame_size + image->texture_data->level_offsets[dst_lvl].offset, multi_frame_level_buf.data() + f * frame_level_size, frame_level_size);
 			}
 		}
 
@@ -1096,6 +1143,26 @@ void KTXDecoder::test()
 		testAssert(im.downcastToPtr<CompressedImage>()->texture_data->format == OpenGLTextureFormat::Format_Compressed_BC6H);
 		testAssert(im.downcastToPtr<CompressedImage>()->texture_data->numMipLevels() == 10); // 512, 256, 128, 64, 32, 16, 8, 4, 2, 1 = 10 levels
 
+		// Test KTX1 max_dim mip-skipping (512x512 -> 128x128, skipping top 2 levels)
+		{
+			KTXDecoder::KTXDecoderOptions cap_opts;
+			cap_opts.max_dim = 128;
+			Reference<Map2D> cap_im = KTXDecoder::decode(TestUtils::getTestReposDir() + "/testfiles/ktx/lightmap_BC6H_with_mipmaps.KTX", /*mem_allocator=*/NULL, cap_opts);
+			testAssert(cap_im->getMapWidth() == 128 && cap_im->getMapHeight() == 128);
+			const TextureData* full_td = im.downcastToPtr<CompressedImage>()->texture_data.ptr();
+			const TextureData* cap_td  = cap_im.downcastToPtr<CompressedImage>()->texture_data.ptr();
+			testAssert(cap_td->numMipLevels() == 8);
+			for(size_t k = 0; k < 8; ++k)
+			{
+				const size_t sz = cap_td->level_offsets[k].level_size;
+				testAssert(sz == full_td->level_offsets[k + 2].level_size);
+				testAssert(std::memcmp(
+					full_td->mipmap_data.data() + full_td->level_offsets[k + 2].offset,
+					cap_td->mipmap_data.data() + cap_td->level_offsets[k].offset,
+					sz) == 0);
+			}
+		}
+
 		//----------------------------------- Test loading KTX2 files -------------------------------------------
 		im = KTXDecoder::decodeKTX2(TestUtils::getTestReposDir() + "/testfiles/ktx/lightmap_BC6H_no_mipmap.KTX2");
 		testAssert(im->getMapWidth() == 512);
@@ -1184,6 +1251,26 @@ void KTXDecoder::test()
 					for(size_t i=0; i<level_num_blocks[k] * bytes_per_block; ++i)
 						testAssert(texture_data->mipmap_data[f * texture_data->frame_size_B + texture_data->level_offsets[k].offset + i] == testByte(f, k, i));
 				}
+
+			// Also test max_dim mip-skipping on the same written KTX2 file (8x8 -> 4x4, skipping mip level 0).
+			if(num_levels >= 2)
+			{
+				KTXDecoder::KTXDecoderOptions cap_opts;
+				cap_opts.max_dim = 4;
+				Reference<Map2D> cap_im = KTXDecoder::decodeKTX2(path, /*mem_allocator=*/NULL, cap_opts);
+				testAssert(cap_im->getMapWidth() == 4);
+				testAssert(cap_im->getMapHeight() == 4);
+				const TextureData* cap_td = cap_im.downcastToPtr<CompressedImage>()->texture_data.ptr();
+				testAssert(cap_td->numMipLevels() == num_levels - 1);
+				testAssert(cap_td->numFrames() == (size_t)num_frames);
+				for(int f=0; f<num_frames; ++f)
+					for(size_t k=0; k<num_levels - 1; ++k)
+					{
+						testAssert(cap_td->level_offsets[k].level_size == level_num_blocks[k + 1] * bytes_per_block);
+						for(size_t i=0; i<level_num_blocks[k + 1] * bytes_per_block; ++i)
+							testAssert(cap_td->mipmap_data[f * cap_td->frame_size_B + cap_td->level_offsets[k].offset + i] == testByte(f, k + 1, i));
+					}
+			}
 		}
 
 		//----------------------------------- Test writeKTX2File with invalid frame durations -------------------------------------------

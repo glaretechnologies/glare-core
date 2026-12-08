@@ -26,15 +26,25 @@ https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html
 class KTXDecoder
 {
 public:
+	struct KTXDecoderOptions
+	{
+		KTXDecoderOptions() : max_dim(0) {}
+		size_t max_dim; // If > 0, skip top MIP levels so output width and height are <= max_dim (when possible while preserving WebGL multiple-of-4 dimensions).
+	};
+
 	// throws ImFormatExcep on failure
 	static Reference<Map2D> decode(const std::string& path, glare::Allocator* mem_allocator = NULL);
+	static Reference<Map2D> decode(const std::string& path, glare::Allocator* mem_allocator, const KTXDecoderOptions& options);
 
 	static Reference<Map2D> decodeFromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator = NULL);
+	static Reference<Map2D> decodeFromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator, const KTXDecoderOptions& options);
 
 	static Reference<Map2D> decodeKTX2(const std::string& path, glare::Allocator* mem_allocator = NULL);
+	static Reference<Map2D> decodeKTX2(const std::string& path, glare::Allocator* mem_allocator, const KTXDecoderOptions& options);
 
 	// Handles animated textures (array textures with a KTXanimData entry), as written by writeKTX2File(), returning a multi-frame CompressedImage.
 	static Reference<Map2D> decodeKTX2FromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator = NULL);
+	static Reference<Map2D> decodeKTX2FromBuffer(const void* data, size_t size, glare::Allocator* mem_allocator, const KTXDecoderOptions& options);
 
 
 
