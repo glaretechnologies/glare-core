@@ -4,8 +4,8 @@ in vec3 normal_ws;
 #if GENERATE_PLANAR_UVS
 in vec3 pos_os;
 #endif
-in vec3 pos_ws;
-in vec2 texture_coords;
+in highp vec3 pos_ws; // highp for shadow map lookups and world-space texture coordinates.
+in highp vec2 texture_coords; // highp, as WebGL defaults to mediump, which is 16-bit on mobile GPUs, and texture coordinates get scaled up a lot (e.g. terrain detail maps).
 #if VERT_COLOURS
 in vec3 vert_colour;
 #endif
@@ -233,7 +233,7 @@ vec3 computeFresnelReflectance(float h_cos_theta, vec3 refl_diffuse_col, float f
 void main()
 {
 	vec3 unit_normal_ws; // Will be normalised below before being used.
-	vec2 use_texture_coords = texture_coords;
+	highp vec2 use_texture_coords = texture_coords;
 	if((MAT_UNIFORM.flags & HAVE_SHADING_NORMALS_FLAG) != 0)
 	{
 		unit_normal_ws = normal_ws;
@@ -296,7 +296,7 @@ void main()
 
 	vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
 	vec3 cam_to_pos_ws = pos_ws - mat_common_campos_ws.xyz;
-	vec3 shadow_pos_ws = pos_ws;
+	highp vec3 shadow_pos_ws = pos_ws;
 
 
 	// Note that this code updates use_texture_coords and unit_normal_ws.
@@ -343,7 +343,7 @@ void main()
 
 
 #if COMBINED
-	vec2 main_tex_coords = use_texture_coords;
+	highp vec2 main_tex_coords = use_texture_coords;
 
 	/*
 	struct OutputMatInfo
@@ -389,7 +389,7 @@ void main()
 	float array_image_index = texelFetch(BACKFACE_ALBEDO_TEX, matInfoPixelCoords(mat_info_begin + 11), /*lod=*/0).x;
 
 #else // else if !COMBINED:
-	vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
+	highp vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
 	int use_flags = MAT_UNIFORM.flags;
 	vec4 use_diffuse_colour = MAT_UNIFORM.diffuse_colour;
 	float use_metallic_frac = MAT_UNIFORM.metallic_frac;
@@ -558,10 +558,10 @@ void main()
 	// NOTE: Simplified a bit to stop crashing Chrome's GPU process.
 	// Removed rock (wasn't visible anyway) and vegetation colour variation.
 
-	vec2 mask_coords = main_tex_coords + vec2(0.5 + 0.5 / 1024.0, 0.5 + 0.5 / 1024.0);
+	highp vec2 mask_coords = main_tex_coords + vec2(0.5 + 0.5 / 1024.0, 0.5 + 0.5 / 1024.0);
 	vec4 mask = texture(DIFFUSE_TEX, mask_coords);
 	
-	vec2 detail_map_uvs = main_tex_coords * (8.0 * 1024.0 / 4.0);
+	highp vec2 detail_map_uvs = main_tex_coords * (8.0 * 1024.0 / 4.0);
 	vec2 detail_map_uvs_dx = dFdx(detail_map_uvs);
 	vec2 detail_map_uvs_dy = dFdy(detail_map_uvs);
 
@@ -573,7 +573,7 @@ void main()
 	float veg_frac = 0.0;
 	if(mask.z > 0.05 + beach_factor)
 	{
-		vec2 fbm_uvs = detail_map_uvs * 0.2;
+		highp vec2 fbm_uvs = detail_map_uvs * 0.2;
 		float fbm_val =
 			(textureGrad(fbm_tex, fbm_uvs, detail_map_uvs_dx * 0.2, detail_map_uvs_dy * 0.2).x - 0.5) * 2.f +
 			(textureGrad(fbm_tex, rot(fbm_uvs * 2.0), rot(detail_map_uvs_dx * 0.4), rot(detail_map_uvs_dy * 0.4)).x - 0.5);

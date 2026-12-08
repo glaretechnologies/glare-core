@@ -26,7 +26,7 @@ layout (std140) uniform MaterialCommonUniforms
 	float w_over_l; // 1 / l_over_w, so shaders can multiply instead of divide
 	float h_over_l; // 1 / l_over_h
 
-	mat4 frag_shadow_texture_matrix[5];
+	highp mat4 frag_shadow_texture_matrix[5]; // highp since WebGL fragment shaders default to mediump, which is too coarse for shadow map coordinates.
 
 	vec4 probe_grid_origin; // xyz = world space position of grid probe (0, 0, 0).  w = probe spacing.
 	ivec4 probe_grid_dims;  // xyz = number of probes along each axis.  w = atlas index of grid probe (0, 0, 0).

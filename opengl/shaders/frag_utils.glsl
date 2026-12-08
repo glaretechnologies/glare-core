@@ -247,7 +247,7 @@ float fbm01(vec2 p, in sampler2D fbm_tex)
 	return texture(fbm_tex, p).x;
 }
 
-vec2 rot(vec2 p)
+highp vec2 rot(highp vec2 p) // highp as this is used on texture coordinates, which can be large.
 {
 	float theta = 1.618034 * 3.141592653589 * 2.0;
 	return vec2(cos(theta) * p.x - sin(theta) * p.y, sin(theta) * p.x + cos(theta) * p.y);
@@ -269,6 +269,14 @@ float fbmMixLod(vec2 p, in sampler2D fbm_tex, float lod)
 		(textureLod(fbm_tex, p, lod).x - 0.5) * 2.f +
 		(textureLod(fbm_tex, rot(p * 2.0), lod + 1.0).x - 0.5);
 }
+
+
+// Shadow map coordinates and depths need full precision: WebGL fragment shaders default to mediump, which is 16-bit on
+// mobile GPUs, and quantises shadow map texel positions and depth comparisons.  Restored to mediump after the shadow
+// mapping functions below.
+#ifdef GL_ES
+precision highp float;
+#endif
 
 
 float sampleDynamicDepthMap(mat2 R, vec3 shadow_coords, float bias, in sampler2DShadow dynamic_depth_tex)
@@ -621,6 +629,10 @@ float getShadowMappingSunVisFactorFast(vec3 pos_ws, in sampler2DShadow dynamic_d
 }
 
 #endif // end if SHADOW_MAPPING
+
+#ifdef GL_ES
+precision mediump float; // Restore the default set before sampleDynamicDepthMap() above.
+#endif
 
 
 
