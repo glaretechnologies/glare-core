@@ -42,6 +42,8 @@ layout (std140) uniform MaterialCommonUniforms
 	vec4 caustic_up_ws;
 };
 
+#define HAVE_MATERIAL_COMMON_UNIFORMS 1 // Some shaders include frag_utils.glsl without this file.  frag_utils.glsl tests this before using the uniforms above.
+
 
 // mat_common_flags values
 #define CLOUD_SHADOWS_FLAG					1

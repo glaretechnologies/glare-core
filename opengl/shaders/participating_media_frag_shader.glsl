@@ -128,7 +128,7 @@ void main()
 
 	// Shadow mapping
 #if SHADOW_MAPPING
-	float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pos_cs);
+	float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, dynamic_depth_tex, static_depth_tex, pos_cs);
 #else
 	float sun_vis_factor = 1.0;
 #endif

@@ -67,7 +67,7 @@ void main()
 		vec3 normal_ws = normal_cs * mat3(frag_view_matrix); // v * M = transpose(M) * v, which takes camera space to world space as the view rotation is orthonormal.
 
 #if SHADOW_MAPPING
-		float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pos_cs);
+		float sun_vis_factor = getShadowMappingSunVisFactorFast(pos_ws, dynamic_depth_tex, static_depth_tex, pos_cs);
 #else
 		float sun_vis_factor = 1.0;
 #endif

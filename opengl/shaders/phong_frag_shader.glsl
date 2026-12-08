@@ -27,8 +27,6 @@ flat in int combined_mat_index;
 #if DECAL
 in mat4 world_to_ob;
 
-uniform sampler2D main_colour_texture; // source texture
-
 #if NORMAL_TEXTURE_IS_UINT
 uniform usampler2D main_normal_texture;
 #else
@@ -903,7 +901,7 @@ void main()
 			#if !IMPOSTERABLE
 			float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
 			#endif
-			sun_vis_factor = getProbeCaptureSunVisFactor(shadow_pos_ws, frag_shadow_texture_matrix, static_depth_tex, pixel_hash, pre_normal_map_sun_cos_theta, static_cascade_bias_scales);
+			sun_vis_factor = getProbeCaptureSunVisFactor(shadow_pos_ws, static_depth_tex, pixel_hash, pre_normal_map_sun_cos_theta, static_cascade_bias_scales);
 		}
 		else
 #endif
@@ -913,7 +911,7 @@ void main()
 				#if !IMPOSTERABLE
 				float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
 				#endif
-				sun_vis_factor = getShadowMappingSunVisFactor(shadow_pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, pre_normal_map_sun_cos_theta,
+				sun_vis_factor = getShadowMappingSunVisFactor(shadow_pos_ws, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, pre_normal_map_sun_cos_theta,
 					dynamic_cascade_bias_scales, static_cascade_bias_scales);
 			}
 			else

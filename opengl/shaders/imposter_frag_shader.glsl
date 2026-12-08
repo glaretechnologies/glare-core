@@ -208,7 +208,7 @@ void main()
 
 	// Shadow mapping
 #if SHADOW_MAPPING
-	float sun_vis_factor = getShadowMappingSunVisFactor(pos_ws, frag_shadow_texture_matrix, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, sun_light_cos_theta_factor,
+	float sun_vis_factor = getShadowMappingSunVisFactor(pos_ws, dynamic_depth_tex, static_depth_tex, pixel_hash, pos_cs, sun_light_cos_theta_factor,
 		dynamic_cascade_bias_scales, static_cascade_bias_scales);
 #else
 	float sun_vis_factor = 1.0;
