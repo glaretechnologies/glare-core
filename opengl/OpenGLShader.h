@@ -28,6 +28,8 @@ public:
 
 	std::string getLog();
 
+	std::string getSource(); // Returns the full source as passed to the driver, including the version directive and preprocessor defines.
+
 	GLuint shader;
 	const std::string path;
 private:

@@ -190,7 +190,17 @@ void OpenGLProgram::forceFinishLinkAndDoPostLinkCode()
 	}
 
 	if(!program_ok)
+	{
+#if EMSCRIPTEN
+		// Print the full source of shaders with a non-empty log, so that driver-specific compile failures on devices we
+		// can only reach via remote debugging can be reproduced.
+		if(vert_shader && !isAllWhitespace(vert_shader->getLog()))
+			conPrint("Source of " + vert_shader->path + ":\n" + vert_shader->getSource());
+		if(frag_shader && !isAllWhitespace(frag_shader->getLog()))
+			conPrint("Source of " + frag_shader->path + ":\n" + frag_shader->getSource());
+#endif
 		throw glare::Exception("Failed to link shader program '" + prog_name + "': " + combined_log);
+	}
 
 	model_matrix_loc   = glGetUniformLocation(program, "model_matrix");
 	view_matrix_loc    = glGetUniformLocation(program, "view_matrix");

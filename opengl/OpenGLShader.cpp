@@ -91,3 +91,19 @@ std::string OpenGLShader::getLog()
 	}
 	return log;
 }
+
+
+std::string OpenGLShader::getSource()
+{
+	// Get source length including null terminator
+	GLint src_length = 0;
+	glGetShaderiv(shader, GL_SHADER_SOURCE_LENGTH, &src_length);
+
+	std::string src;
+	if(src_length > 1)
+	{
+		src.resize(src_length - 1);
+		glGetShaderSource(shader, src_length, NULL, &src[0]);
+	}
+	return src;
+}
