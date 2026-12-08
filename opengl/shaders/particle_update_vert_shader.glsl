@@ -20,7 +20,7 @@ out vec3 out_position;
 out float out_age_frac;
 out vec3 out_velocity;
 out float out_inv_total_life;
-out uint out_rng_state;
+flat out uint out_rng_state; // GLSL ES requires integer vertex outputs to be flat.
 
 uniform float timestep; // s
 uniform vec3 emitter_pos_ws;
