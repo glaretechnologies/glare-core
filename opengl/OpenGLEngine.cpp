@@ -204,6 +204,22 @@ static_assert(COMBINED_ARRAY_TEXTURE_UNIT_INDEX - DIFFUSE_TEXTURE_UNIT_INDEX + 1
 static_assert(PREPASS_DEPTH_TEXTURE_UNIT_INDEX < 32); // GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS is only required to be at least 32 in WebGL 2.
 
 
+// Binds texture to specified texture unit.  Doesn't reset active texture unit back to zero.
+static inline void bindTextureToTextureUnitRaw(const OpenGLTexture& texture, int texture_unit_index)
+{
+	glActiveTexture(GL_TEXTURE0 + texture_unit_index); // Specifies which texture unit to make active
+	glBindTexture(/*target=*/texture.getTextureTarget(), /*texture=*/texture.texture_handle);
+}
+
+
+static inline void bindTextureToTextureUnit(const OpenGLTexture& texture, int texture_unit_index)
+{
+	glActiveTexture(GL_TEXTURE0 + texture_unit_index); // Specifies which texture unit to make active
+	glBindTexture(/*target=*/texture.getTextureTarget(), /*texture=*/texture.texture_handle);
+	glActiveTexture(GL_TEXTURE0); // Change the active texture unit index back to zero, so we don't accidentally change the binding when creating new textures etc.
+}
+
+
 static inline uint32 indexTypeSizeBytes(GLenum index_type)
 {
 	if(index_type == GL_UNSIGNED_INT)
@@ -2143,6 +2159,12 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 			ImageMapUInt8Ref dummy_black_tex_map = new ImageMapUInt8(1, 1, 1);
 			dummy_black_tex_map->getPixel(0, 0)[0] = 0;
 			this->dummy_black_tex = getOrLoadOpenGLTextureForMap2D(OpenGLTextureKey("__dummy_black_tex__"), *dummy_black_tex_map);
+
+			// bindTexturesForPhongProg() only binds the textures a material has, but the phong shader declares samplers for all
+			// the phong texture units, and WebGL warns on every draw for a declared sampler with no texture bound.  So start
+			// the 2D phong units off with the dummy texture.  The combined array unit is a sampler2DArray, which can't use it.
+			for(int unit=DIFFUSE_TEXTURE_UNIT_INDEX; unit<COMBINED_ARRAY_TEXTURE_UNIT_INDEX; ++unit)
+				bindTextureToTextureUnit(*this->dummy_black_tex, unit);
 		}
 
 		{
@@ -6664,22 +6686,6 @@ z_ndc = (-f + (1/2)(f + n))(f-n) + 1/2
 z_ndc = (-f/2 + n/2)(f-n) + 1/2 = (-(f-n)/2)/(f-n) + 1/2 = 1
 z_ndc = (-(f/2 - n/2))(f-n) + 1/2 = (-(f-n)/2)/(f-n) + 1/2 = -1/2 + 1/2 = 0
 */
-
-
-// Binds texture to specified texture unit.  Doesn't reset active texture unit back to zero.
-static inline void bindTextureToTextureUnitRaw(const OpenGLTexture& texture, int texture_unit_index)
-{
-	glActiveTexture(GL_TEXTURE0 + texture_unit_index); // Specifies which texture unit to make active
-	glBindTexture(/*target=*/texture.getTextureTarget(), /*texture=*/texture.texture_handle);
-}
-
-
-static inline void bindTextureToTextureUnit(const OpenGLTexture& texture, int texture_unit_index)
-{
-	glActiveTexture(GL_TEXTURE0 + texture_unit_index); // Specifies which texture unit to make active
-	glBindTexture(/*target=*/texture.getTextureTarget(), /*texture=*/texture.texture_handle);
-	glActiveTexture(GL_TEXTURE0); // Change the active texture unit index back to zero, so we don't accidentally change the binding when creating new textures etc.
-}
 
 
 static inline void unbindTextureFromTextureUnit(GLenum texture_target, int texture_unit_index)
