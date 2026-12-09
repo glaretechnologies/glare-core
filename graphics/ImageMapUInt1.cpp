@@ -97,8 +97,8 @@ void ImageMapUInt1::resizeNoCopy(size_t width_, size_t height_)
 
 const Colour4f ImageMapUInt1::pixelColour(size_t x, size_t y) const
 {
-	assert(0);
-	return Colour4f(0);
+	const float v = (float)data.getBit(x + width * y);
+	return Colour4f(v, v, v, 1.f);
 }
 
 

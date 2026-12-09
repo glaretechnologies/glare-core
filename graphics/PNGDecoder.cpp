@@ -9,6 +9,7 @@ Copyright Glare Technologies Limited 2022 -
 #include "bitmap.h"
 #include "imformatdecoder.h"
 #include "ImageMap.h"
+#include "ImageMapUInt1.h"
 #include "../utils/ConPrint.h"
 #include "../utils/StringUtils.h"
 #include "../utils/FileUtils.h"
@@ -187,8 +188,13 @@ static GLARE_NO_INLINE Reference<Map2D> doDecodeFromBufferWithWuffs(BufferViewIn
 		png_decoder.set_quirk_enabled(WUFFS_BASE__QUIRK_IGNORE_CHECKSUM, true);
 
 		const size_t effective_buf_size = buffer_view_in_stream.size() - buffer_view_in_stream.getReadIndex();
+		const uint8* const raw_buf = (const uint8*)buffer_view_in_stream.currentReadPtr();
+		// Wuffs maps 1/2/4/8-bit greyscale PNGs all to WUFFS_BASE__PIXEL_FORMAT__Y (8-bit) and does not expose the
+		// original PNG bit depth in its public API, so inspect the IHDR chunk directly to detect 1-bit greyscale PNGs.
+		// Per the PNG spec, IHDR must be the first chunk (bytes 12..15 = "IHDR", byte 24 = bit_depth, byte 25 = colour_type; 0 = greyscale).
+		const bool is_1_bit_greyscale = (effective_buf_size >= 26 && std::memcmp(raw_buf + 12, "IHDR", 4) == 0 && raw_buf[24] == 1 && raw_buf[25] == 0);
 
-		wuffs_base__io_buffer src_io_buffer = wuffs_base__ptr_u8__reader(/*ptr=*/(uint8*)buffer_view_in_stream.currentReadPtr(), /*len=*/effective_buf_size, /*closed=*/true);
+		wuffs_base__io_buffer src_io_buffer = wuffs_base__ptr_u8__reader(/*ptr=*/(uint8*)raw_buf, /*len=*/effective_buf_size, /*closed=*/true);
 
 
 		wuffs_base__image_config image_config;
@@ -344,6 +350,18 @@ static GLARE_NO_INLINE Reference<Map2D> doDecodeFromBufferWithWuffs(BufferViewIn
 				}
 			}
 
+			if(options.allow_1_bit_image_map && is_1_bit_greyscale && N == 1)
+			{
+				Reference<ImageMapUInt1> imagemap_1bit = new ImageMapUInt1(w, h, mem_allocator);
+				imagemap_1bit->zero();
+				for(size_t i=0; i<num_pixels; ++i)
+				{
+					if(dest[i] >= 128)
+						imagemap_1bit->setPixelValue(i, 1);
+				}
+				return imagemap_1bit;
+			}
+
 			return imagemap;
 		}
 		else if(channel_0_bits == 16)
@@ -474,6 +492,10 @@ static GLARE_NO_INLINE Reference<Map2D> doDecodeFromBufferLibPNG(BufferViewInStr
 		}
 
 
+		const png_byte orig_bit_depth = png_get_bit_depth(png_ptr, info_ptr);
+		const png_byte orig_color_type = png_get_color_type(png_ptr, info_ptr);
+		const bool is_1_bit_greyscale = (orig_bit_depth == 1 && orig_color_type == PNG_COLOR_TYPE_GRAY);
+
 		// Set up the transformations that we want to run.
 		png_set_palette_to_rgb(png_ptr);
 		png_set_expand_gray_1_2_4_to_8(png_ptr);
@@ -503,6 +525,20 @@ static GLARE_NO_INLINE Reference<Map2D> doDecodeFromBufferLibPNG(BufferViewInStr
 				row_pointers[y] = (png_bytep)image_map->getPixel(0, y);
 
 			png_read_image(png_ptr, row_pointers.data());
+
+			if(options.allow_1_bit_image_map && is_1_bit_greyscale && num_channels == 1)
+			{
+				Reference<ImageMapUInt1> imagemap_1bit = new ImageMapUInt1(width, height);
+				imagemap_1bit->zero();
+				const uint8* const src = image_map->getData();
+				const size_t num_pixels = (size_t)width * (size_t)height;
+				for(size_t i=0; i<num_pixels; ++i)
+				{
+					if(src[i] >= 128)
+						imagemap_1bit->setPixelValue(i, 1);
+				}
+				map = imagemap_1bit;
+			}
 		}
 		else // if(bit_depth == 16)
 		{
@@ -646,6 +682,25 @@ void PNGDecoder::write(const ImageMap<uint16, UInt16ComponentValueTraits>& image
 }
 
 
+void PNGDecoder::write(const ImageMapUInt1& imagemap, const std::string& pathname) // Write 1-bit greyscale PNG with no metadata
+{
+	const size_t W = imagemap.getWidth();
+	const size_t H = imagemap.getHeight();
+	const size_t row_stride_B = Maths::roundedUpDivide<size_t>(W, 8);
+	std::vector<uint8> packed(row_stride_B * H, 0);
+	for(size_t y=0; y<H; ++y)
+	{
+		uint8* const row = packed.data() + y * row_stride_B;
+		for(size_t x=0; x<W; ++x)
+		{
+			if(imagemap.data.getBit(x + y * W))
+				row[x >> 3] |= (uint8)(0x80u >> (x & 7));
+		}
+	}
+	write(packed.data(), (unsigned int)W, (unsigned int)H, /*N=*/1, /*bits per channel=*/1, pathname);
+}
+
+
 void PNGDecoder::write(const void* data, unsigned int W, unsigned int H, unsigned int N, unsigned int bits_per_channel, const std::string& pathname) // Write with no metadata
 {
 	std::map<std::string, std::string> metadata;
@@ -674,9 +729,11 @@ void PNGDecoder::write(const void* data, unsigned int W, unsigned int H, unsigne
 		else
 			throw ImFormatExcep("Invalid bytes pp");
 
-		if(!(bits_per_channel == 8 || bits_per_channel == 16))
+		if(!(bits_per_channel == 1 || bits_per_channel == 8 || bits_per_channel == 16))
 			throw ImFormatExcep("Invalid bits_per_channel");
-			
+		if(bits_per_channel == 1 && N != 1)
+			throw ImFormatExcep("bits_per_channel == 1 is only supported for greyscale (N == 1)");
+
 
 		// Open the file
 		FileHandle fp(pathname, "wb");
@@ -786,12 +843,12 @@ void PNGDecoder::write(const void* data, unsigned int W, unsigned int H, unsigne
 			png_set_swap(png);
 #endif
 
-		const size_t bytes_per_channel = (bits_per_channel == 8) ? 1 : 2;
+		const size_t row_stride_B = (bits_per_channel == 1) ? Maths::roundedUpDivide<size_t>(W, 8) : ((size_t)W * N * ((bits_per_channel == 8) ? 1 : 2));
 
 		for(unsigned int y=0; y<H; ++y)
 			png_write_row(
 				png,
-				(png_bytep)((const uint8*)data + y * W * N * bytes_per_channel) // Pointer to row data
+				(png_bytep)((const uint8*)data + y * row_stride_B) // Pointer to row data
 			);
 
 		//------------------------------------------------------------------------
@@ -1088,6 +1145,11 @@ void PNGDecoder::test(const std::string& base_dir_path)
 		{
 			Map2DRef map = PNGDecoder::decode(png_suite_dir + "/basn0g01.png");
 			testAssert(map->numChannels() == 1);
+
+			PNGDecoderOptions opts_1bit;
+			opts_1bit.allow_1_bit_image_map = true;
+			Map2DRef map_1bit = PNGDecoder::decode(png_suite_dir + "/basn0g01.png", NULL, opts_1bit);
+			testAssert(map_1bit.isType<ImageMapUInt1>());
 		}
 
 		// 2 bit (4 level) grayscale
@@ -1426,6 +1488,46 @@ void PNGDecoder::test(const std::string& base_dir_path)
 	catch(ImFormatExcep&)
 	{}
 
+
+	// Test writing and reading back 1-bit greyscale PNG (ImageMapUInt1), including non-multiple-of-8 widths
+	{
+		const size_t test_dims[][2] = { { 13, 7 }, { 64, 32 } };
+		for(size_t d=0; d<staticArrayNumElems(test_dims); ++d)
+		{
+			const size_t W = test_dims[d][0];
+			const size_t H = test_dims[d][1];
+			ImageMapUInt1 orig(W, H);
+			orig.zero();
+			for(size_t y=0; y<H; ++y)
+			for(size_t x=0; x<W; ++x)
+				orig.setPixelValue(x, y, (uint32)(((x * 7 + y * 13) % 3) == 0 ? 1 : 0));
+
+			const std::string path = PlatformUtils::getTempDirPath() + "/indigo_png_1bit_test.png";
+			write(orig, path);
+
+			// With allow_1_bit_image_map = true, should decode directly to ImageMapUInt1
+			PNGDecoderOptions opts_1bit;
+			opts_1bit.allow_1_bit_image_map = true;
+			Reference<Map2D> im1 = decode(path, NULL, opts_1bit);
+			testAssert(im1.isType<ImageMapUInt1>());
+			testAssert(im1->getMapWidth() == W && im1->getMapHeight() == H);
+			testAssert(*im1.downcast<ImageMapUInt1>() == orig);
+
+			// Verify pixelColour() matches original bits
+			for(size_t y=0; y<H; ++y)
+			for(size_t x=0; x<W; ++x)
+				testAssert(im1->pixelColour(x, y)[0] == (float)orig.data.getBit(x + y * W));
+
+			// With default allow_1_bit_image_map = false, should still decode to 1-channel ImageMapUInt8
+			Reference<Map2D> im8 = decode(path);
+			testAssert(im8.isType<ImageMapUInt8>());
+			testAssert(im8->getMapWidth() == W && im8->getMapHeight() == H && im8->numChannels() == 1);
+			const ImageMapUInt8& im8_ref = *im8.downcast<ImageMapUInt8>();
+			for(size_t y=0; y<H; ++y)
+			for(size_t x=0; x<W; ++x)
+				testAssert(im8_ref.getPixel(x, y)[0] == (orig.data.getBit(x + y * W) ? 255 : 0));
+		}
+	}
 
 	// Performance test
 	if(false)

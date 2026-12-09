@@ -90,7 +90,7 @@ public:
 	inline void setPixelValue(size_t x, size_t y, uint32 val)
 	{
 		assert(val == 0 || val == 1);
-		data.setBit(x + y*height, val);
+		data.setBit(x + y*width, val);
 	}
 
 	inline void setPixelValue(size_t pixel_i, uint32 val)
