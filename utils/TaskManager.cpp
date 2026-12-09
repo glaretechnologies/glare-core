@@ -17,23 +17,25 @@ namespace glare
 {
 
 
-TaskManager::TaskManager(size_t num_threads)
+TaskManager::TaskManager(size_t num_threads_)
 :	num_unfinished_tasks(0),
-	name("task manager")
+	name("task manager"),
+	num_threads(0)
 {
-	init(num_threads);
+	init(num_threads_);
 }
 
 
-TaskManager::TaskManager(const std::string& name_, size_t num_threads)
+TaskManager::TaskManager(const std::string& name_, size_t num_threads_)
 :	num_unfinished_tasks(0),
-	name(name_)
+	name(name_),
+	num_threads(0)
 {
-	init(num_threads);
+	init(num_threads_);
 }
 
 
-void TaskManager::init(size_t num_threads)
+void TaskManager::init(size_t num_threads_)
 {
 	{
 		Lock lock(queue_mutex);
@@ -41,12 +43,25 @@ void TaskManager::init(size_t num_threads)
 		task_queue_tail = NULL;
 	}
 
-	if(num_threads == std::numeric_limits<size_t>::max()) // If auto-choosing num threads
-		threads.resize(myMax<unsigned int>(1, PlatformUtils::getNumLogicalProcessors()) - 1); // Since we will process work on the calling thread of runTaskGroup, we only need getNumLogicalProcessors() - 1 worker threads.
-	else
-		threads.resize(num_threads);
+	const size_t initial_num_threads = (num_threads_ == std::numeric_limits<size_t>::max()) ?
+		(myMax<unsigned int>(1, PlatformUtils::getNumLogicalProcessors()) - 1) : // Since we will process work on the calling thread of runTaskGroup, we only need getNumLogicalProcessors() - 1 worker threads.
+		num_threads_;
 
-	for(size_t i=0; i<threads.size(); ++i)
+	addThreads(initial_num_threads);
+}
+
+
+void TaskManager::addThreads(size_t num_threads_to_add)
+{
+	if(num_threads_to_add == 0)
+		return;
+
+	Lock lock(threads_mutex);
+	const size_t old_size = threads.size();
+	threads.resize(old_size + num_threads_to_add);
+	num_threads = (atomic_int)threads.size();
+
+	for(size_t i=old_size; i<threads.size(); ++i)
 	{
 		threads[i] = new TaskRunnerThread(this, i);
 		threads[i]->launch();
@@ -64,14 +79,17 @@ public:
 
 TaskManager::~TaskManager()
 {
-	// Send a QuitRunnerTask task to all threads, to tell them to quit.
-	// NOTE: can't use the same QuitRunnerTask object for all threads as each object can only be inserted in queue once due to linked list stuff.
-	for(size_t i=0; i<threads.size(); ++i)
-		enqueueTaskInternal(new QuitRunnerTask());
+	{
+		Lock lock(threads_mutex);
+		// Send a QuitRunnerTask task to all threads, to tell them to quit.
+		// NOTE: can't use the same QuitRunnerTask object for all threads as each object can only be inserted in queue once due to linked list stuff.
+		for(size_t i=0; i<threads.size(); ++i)
+			enqueueTaskInternal(new QuitRunnerTask());
 
-	// Wait for threads to quit.
-	for(size_t i=0; i<threads.size(); ++i)
-		threads[i]->join();
+		// Wait for threads to quit.
+		for(size_t i=0; i<threads.size(); ++i)
+			threads[i]->join();
+	}
 
 	removeQueuedTasks();
 }
@@ -80,6 +98,7 @@ TaskManager::~TaskManager()
 void TaskManager::setThreadPriorities(MyThread::Priority priority)
 {
 #if defined(_WIN32)
+	Lock lock(threads_mutex);
 	for(size_t i=0; i<threads.size(); ++i)
 		threads[i]->setPriority(priority);
 #endif
@@ -276,7 +295,7 @@ void TaskManager::runTaskGroup(TaskGroupRef task_group)
 
 		if(run_task)
 		{
-			task_group->tasks[i]->run(/*thread index=*/threads.size());
+			task_group->tasks[i]->run(/*thread index=*/getNumThreads());
 
 			decrementUnfinishedTaskCountAndNotify();
 
@@ -359,8 +378,11 @@ void TaskManager::cancelAndWaitForTasksToComplete()
 {
 	removeQueuedTasks();
 
-	for(size_t i=0; i<threads.size(); ++i)
-		threads[i]->cancelTasks();
+	{
+		Lock lock(threads_mutex);
+		for(size_t i=0; i<threads.size(); ++i)
+			threads[i]->cancelTasks();
+	}
 
 	waitForTasksToComplete();
 }
@@ -368,7 +390,7 @@ void TaskManager::cancelAndWaitForTasksToComplete()
 
 void TaskManager::waitForTasksToComplete()
 {
-	if(threads.empty()) // If there are zero worker threads:
+	if(getNumThreads() == 0) // If there are zero worker threads:
 	{
 		// Do the work in this thread!
 		Lock lock(queue_mutex);
@@ -398,7 +420,7 @@ void TaskManager::waitForTasksToComplete()
 bool TaskManager::areAllThreadsBusy()
 {
 	Lock lock(num_unfinished_tasks_mutex);
-	return num_unfinished_tasks >= (int)threads.size();
+	return num_unfinished_tasks >= (int)getNumThreads();
 }
 
 

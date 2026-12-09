@@ -561,6 +561,60 @@ void TaskTests::test()
 		testAssert(m.getNumUnfinishedTasks() == 0);
 	}
 
+	// Test addThreads() starting from 0 threads, including tasks queued before any threads exist.
+	{
+		TaskManager m(0);
+		testAssert(m.getNumThreads() == 0);
+		testAssert(m.getConcurrency() == 1);
+
+		m.addThreads(0);
+		testAssert(m.getNumThreads() == 0);
+
+		AtomicInt exec_counter(0);
+		const int N = 20;
+		for(int i=0; i<N; ++i)
+			m.addTask(new TestTask(exec_counter));
+
+		m.addThreads(2);
+		testAssert(m.getNumThreads() == 2);
+		testAssert(m.getConcurrency() == 3);
+
+		m.waitForTasksToComplete();
+		testAssert(exec_counter == N);
+		testAssert(m.getNumUnfinishedTasks() == 0);
+	}
+
+	// Test incrementally adding threads while tasks are in flight, followed by a TaskGroup.
+	{
+		TaskManager m(1);
+		testAssert(m.getNumThreads() == 1);
+
+		AtomicInt exec_counter(0);
+		const int batch_size = 50;
+		for(int round=0; round<3; ++round)
+		{
+			for(int i=0; i<batch_size; ++i)
+				m.addTask(new TestTask(exec_counter));
+
+			m.addThreads(1);
+			testAssert(m.getNumThreads() == (size_t)(round + 2));
+			testAssert(m.getConcurrency() == (size_t)(round + 3));
+		}
+
+		m.waitForTasksToComplete();
+		testAssert(exec_counter == batch_size * 3);
+
+		// Verify runTaskGroup works after adding threads.
+		TaskGroupRef group = new TaskGroup();
+		const int group_N = 16;
+		for(int i=0; i<group_N; ++i)
+			group->tasks.push_back(new TestTask(exec_counter));
+
+		m.runTaskGroup(group);
+		testAssert(exec_counter == batch_size * 3 + group_N);
+		testAssert(m.getNumUnfinishedTasks() == 0);
+	}
+
 
 	// Perf test - fixed size allocator vs global allocator
 	/*{

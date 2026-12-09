@@ -12,6 +12,7 @@ Copyright Glare Technologies Limited 2024 -
 #include "Condition.h"
 #include "ArrayRef.h"
 #include "MyThread.h"
+#include "AtomicInt.h"
 #include "../maths/mathstypes.h"
 #include <vector>
 #include <limits>
@@ -42,6 +43,10 @@ public:
 	~TaskManager();
 
 	const std::string& getName();
+
+	// Add and launch additional worker threads.
+	// NOTE: this is currently unsafe when using the thread_index arg in Task::run(thread_index).
+	void addThreads(size_t num_threads_to_add);
 
 	// Only works on Windows.  Does nothing if called on a non-windows system.
 	void setThreadPriorities(MyThread::Priority priority);
@@ -74,8 +79,8 @@ public:
 	// Don't enqueue work from another thread while this is executing!
 	void cancelAndWaitForTasksToComplete();
 
-	size_t getNumThreads() const { return threads.size(); }
-	size_t getConcurrency() const { return threads.size() + 1; } // Number of tasks to make in order to use all threads (including calling thread).  Will return a value >= 1.
+	size_t getNumThreads() const { return (size_t)num_threads.getVal(); }
+	size_t getConcurrency() const { return (size_t)num_threads.getVal() + 1; } // Number of tasks to make in order to use all threads (including calling thread).  Will return a value >= 1.
 
 	bool areAllThreadsBusy();
 
@@ -121,7 +126,9 @@ private:
 	Task* task_queue_tail		GUARDED_BY(queue_mutex);
 	Condition queue_nonempty;
 
-	std::vector<Reference<TaskRunnerThread> > threads;
+	mutable ::Mutex threads_mutex;
+	std::vector<Reference<TaskRunnerThread> > threads	GUARDED_BY(threads_mutex);
+	AtomicInt num_threads;
 };
 
 
