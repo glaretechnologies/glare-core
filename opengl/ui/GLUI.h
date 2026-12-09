@@ -60,6 +60,7 @@ public:
 	float OpenGLYScaleForUIYScale(float y_scale);
 
 	void handleMousePress(MouseEvent& event);
+	void handleContextMenuRequest(MouseEvent& event); // Sends a context menu request to the visible widgets under the mouse, nearest widget first.
 	void cancelMousePress(); // Cancels any current presses: calls handleMousePressCancelled() on the widgets that accepted them, which then don't get the releases.
 	void handleMouseRelease(MouseEvent& event);
 	void handleMouseDoubleClick(MouseEvent& event);
