@@ -329,8 +329,9 @@ class CMakeBuild
 			STDERR.puts "#{@build_name} CMake: Error: Failed to get solution path. Not initialised."
 			exit(1)
 		end
-	
-		sln_paths = Dir["#{@build_dir}/*.sln".gsub("\\", "/")] # file globbing only works with forwards slashes
+
+		sln_filetype = @vs_version == 2026 ? "slnx" : "sln"
+		sln_paths = Dir["#{@build_dir}/*.#{sln_filetype}".gsub("\\", "/")] # file globbing only works with forwards slashes
 
 		if sln_paths.length != 1 || sln_paths.first == ""
 			STDERR.puts "#{@build_name} CMake: Error: Solution file not found."
@@ -362,7 +363,7 @@ class CMakeBuild
 	
 	def getMSBuildPath()
 		# Get the lastest available MSBuild
-		[2022,2019,2017,2015,2012].each do |vs|
+		[2026,2022,2019,2017,2015,2012].each do |vs|
 			msbuild_path = @@vs_versions[vs][2]
 			return msbuild_path if File.exist?(msbuild_path)
 		end
@@ -385,6 +386,7 @@ class CMakeBuild
 		2015 => ["Visual Studio 14 Win64", "v140", 'C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe'],
 		2017 => ["Visual Studio 15 Win64", "v141", 'C:\Program Files (x86)\Microsoft Visual Studio\2017\Community\MSBuild\15.0\Bin\MSBuild.exe'],
 		2019 => ["Visual Studio 16", "v142", 'C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\MSBuild\Current\Bin\MSBuild.exe'],
-		2022 => ["Visual Studio 17", "v143", 'C:\Program Files\Microsoft Visual Studio\2022\Community\Msbuild\Current\Bin\MSBuild.exe']
+		2022 => ["Visual Studio 17", "v143", 'C:\Program Files\Microsoft Visual Studio\2022\Community\Msbuild\Current\Bin\MSBuild.exe'],
+		2026 => ["Visual Studio 18", "v145", 'C:\Program Files\Microsoft Visual Studio\18\Community\Msbuild\Current\Bin\MSBuild.exe']
 	}
 end

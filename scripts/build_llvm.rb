@@ -42,7 +42,7 @@ def printUsage()
 	puts ""
 	puts "\t--config, -c\t\tSpecifies the config to build. Release, Debug, or Both. Default is Both."
 	puts ""
-	puts "\t--vsversion, -v\t\tSpecifies the vs version to use. Valid options are: 2012, 2013, 2015, 2017, 2019, 2022. Default is: #{$vs_version}."
+	puts "\t--vsversion, -v\t\tSpecifies the vs version to use. Valid options are: 2012, 2013, 2015, 2017, 2019, 2022, 2026. Default is: #{$vs_version}."
 	puts ""
 	puts "\t--forcerebuild, -f\tForce a rebuild."
 	puts ""
@@ -79,7 +79,7 @@ arg_parser.options.each do |opt|
 		end
 	elsif opt[0] == "--vsversion" || opt[0] == "-v"
 		$vs_version = opt[1].to_i
-		if not [2015, 2017, 2019, 2022].include?($vs_version)
+		if not [2015, 2017, 2019, 2022, 2026].include?($vs_version)
 			puts "Unsupported VS version: #{opt[1]}. Skipping."
 			exit 0
 		end

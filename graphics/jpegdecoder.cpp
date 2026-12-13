@@ -29,8 +29,8 @@ Copyright Glare Technologies Limited 2024 -
 
 
 // We use libjpeg-turbo for loading and saving JPEGs.
-// Libjpeg-turbo should be version 3.0.0.  See building.txt and scripts/build_jpegturbo.rb.
-static_assert(LIBJPEG_TURBO_VERSION_NUMBER == 3000000, "LIBJPEG_TURBO_VERSION_NUMBER == 3000000");
+// Libjpeg-turbo should be version 3.0.0 or 3.2.1.  See building.txt and scripts/build_jpegturbo.rb.
+static_assert(LIBJPEG_TURBO_VERSION_NUMBER == 3000000 || LIBJPEG_TURBO_VERSION_NUMBER == 3002001, "LIBJPEG_TURBO_VERSION_NUMBER == 3000000 || LIBJPEG_TURBO_VERSION_NUMBER == 3002001");
 
 
 // See 'Precompute colour profile data' code in PNGDecoder.cpp.

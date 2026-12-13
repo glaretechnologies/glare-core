@@ -102,7 +102,7 @@ arg_parser.options.each do |opt|
 		end
 	elsif opt[0] == "--vsversion" || opt[0] == "-v"
 		$vs_version = opt[1].to_i
-		if not [2013, 2015, 2017, 2019, 2022].include?($vs_version)
+		if not [2013, 2015, 2017, 2019, 2022, 2026].include?($vs_version)
 			puts "Unsupported VS version: #{opt[1]}. Skipping."
 			exit 0
 		end

@@ -39,7 +39,7 @@ arg_parser = ArgumentParser.new(ARGV)
 arg_parser.options.each do |opt|
 	if opt[0] == "--vsversion" || opt[0] == "-v"
 		$vs_version = opt[1].to_i
-		if not [2012, 2013, 2015, 2017, 2019, 2022].include?($vs_version)
+		if not [2012, 2013, 2015, 2017, 2019, 2022, 2026].include?($vs_version)
 			puts "Unsupported VS version: #{opt[1]}. Skipping."
 			exit 0
 		end
@@ -125,7 +125,7 @@ def buildLibJpegTurbo(configurations, vs_version)
 end
 
 
-$libjpegturbo_version = "3.0.0" # From 4th July 2023.
+$libjpegturbo_version = "3.2.1" # From 28th Oct 2026.
 $libjpegturbo_source_name = "libjpeg-turbo-#{$libjpegturbo_version}"
 $libjpegturbo_source_file = "libjpeg-turbo-#{$libjpegturbo_version}.zip"
 $glare_core_dir = ENV['GLARE_CORE_LIBS']
