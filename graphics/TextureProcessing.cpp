@@ -9,6 +9,7 @@ Copyright Glare Technologies Limited 2022 -
 #include "OpenGLEngine.h"
 #include "../graphics/ImageMap.h"
 #include "../graphics/DXTCompression.h"
+#include "../graphics/BatchedMesh.h"
 #include "../maths/mathstypes.h"
 #include "../utils/Timer.h"
 #include "../utils/Task.h"

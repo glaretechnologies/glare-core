@@ -25,10 +25,12 @@ Copyright Glare Technologies Limited 2023 -
 #include "Query.h"
 #include "TimestampQuery.h"
 #include "BufferedTimeElapsedQuery.h"
+#include "TextureLoading.h"
 #include "../graphics/TextureProcessing.h"
 #include "../graphics/ImageMap.h"
 #include "../graphics/SRGBUtils.h"
 #include "../graphics/PerlinNoise.h"
+#include "../graphics/BatchedMesh.h"
 //#include "../utils/IncludeHalf.h"
 #ifndef NO_EXR_SUPPORT
 #include "../graphics/EXRDecoder.h"

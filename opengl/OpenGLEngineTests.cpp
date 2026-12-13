@@ -9,6 +9,7 @@ Copyright Glare Technologies Limited 2016 -
 
 #include "OpenGLEngine.h"
 #include "GLMeshBuilding.h"
+#include "TextureLoading.h"
 #include "../graphics/TextureProcessing.h"
 #include "../graphics/ImageMap.h"
 #include "../graphics/imformatdecoder.h"

@@ -9,6 +9,7 @@ Copyright Glare Technologies Limited 2022 -
 #include "IncludeOpenGL.h"
 #include "OpenGLEngine.h"
 #include "OpenGLMeshRenderData.h"
+#include "../graphics/BatchedMesh.h"
 #include "../dll/include/IndigoMesh.h"
 #include "../maths/mathstypes.h"
 #include "../utils/Timer.h"

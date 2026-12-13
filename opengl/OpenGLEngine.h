@@ -8,7 +8,6 @@ Copyright Glare Technologies Limited 2023 -
 
 #include "BasicOpenGLTypes.h"
 #include "OpenGLMeshRenderData.h"
-#include "TextureLoading.h"
 #include "OpenGLTexture.h"
 #include "OpenGLProgram.h"
 #include "GLMemUsage.h"
@@ -24,8 +23,8 @@ Copyright Glare Technologies Limited 2023 -
 #include "TextureAllocator.h"
 #include "../graphics/colour3.h"
 #include "../graphics/Colour4f.h"
-#include "../graphics/AnimationData.h"
 #include "../graphics/BatchedMesh.h"
+#include "../graphics/ImageMap.h"
 #include "../physics/jscol_aabbox.h"
 #include "../maths/vec2.h"
 #include "../maths/vec3.h"
@@ -36,28 +35,29 @@ Copyright Glare Technologies Limited 2023 -
 #include "../maths/PCG32.h"
 #include "../maths/Quat.h"
 #include "../maths/Rect2.h"
+#include "../maths/Vec4f.h"
 #include "../utils/Timer.h"
 #include "../utils/Vector.h"
 #include "../utils/Reference.h"
-#include "../utils/RefCounted.h"
-#include "../utils/TaskManager.h"
 #include "../utils/ThreadSafeRefCounted.h"
-#include "../utils/StringUtils.h"
 #include "../utils/PrintOutput.h"
 #include "../utils/ManagerWithCache.h"
-#include "../utils/PoolAllocator.h"
 #include "../utils/ThreadManager.h"
 #include "../utils/SmallArray.h"
 #include "../utils/Array.h"
 #include "../utils/Mutex.h"
 #include "../utils/LinearIterSet.h"
 #include "../utils/UniqueRef.h"
+#include "../utils/ArrayRef.h"
+#include "../utils/AtomicInt.h"
 #include "../physics/HashedGrid2.h"
 #include <assert.h>
 #include <unordered_set>
 #include <set>
 namespace Indigo { class Mesh; }
 namespace glare { class TaskManager; }
+namespace glare { class TaskGroup; }
+namespace glare { class Task; }
 class Map2D;
 class TextureServer;
 class UInt8ComponentValueTraits;
@@ -2212,8 +2212,8 @@ private:
 	bool running_in_renderdoc;
 
 	js::Vector<GLObject*, 16> animated_obs_to_process;
-	std::vector<glare::TaskRef> animated_objects_tasks;
-	glare::TaskGroupRef animated_objects_task_group;
+	std::vector<Reference<glare::Task>> animated_objects_tasks;
+	Reference<glare::TaskGroup> animated_objects_task_group;
 
 
 	js::Vector<uint8, 16> data_updates_buffer;
