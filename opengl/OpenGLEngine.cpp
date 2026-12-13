@@ -62,7 +62,6 @@ Copyright Glare Technologies Limited 2023 -
 #include "../utils/BestFitAllocator.h"
 #include "../utils/PlatformUtils.h"
 #include <algorithm>
-#include "superluminal/PerformanceAPI.h"
 #include <tracy/Tracy.hpp>
 #include <tracy/TracyOpenGL.hpp>
 #if EMSCRIPTEN

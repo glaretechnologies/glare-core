@@ -6,7 +6,6 @@ Copyright Glare Technologies Limited 2023 -
 #pragma once
 
 
-#include "BasicOpenGLTypes.h"
 #include "../utils/RefCounted.h"
 #include "../utils/Reference.h"
 #include "../utils/CircularBuffer.h"

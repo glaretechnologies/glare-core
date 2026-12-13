@@ -7,14 +7,11 @@ Copyright Glare Technologies Limited 2025 -
 
 
 #include "OpenGLTexture.h"
-#include "PBO.h"
-#include "VBO.h"
 #include <utils/ThreadSafeRefCounted.h>
 #include <utils/Reference.h>
 #include <utils/MessageableThread.h>
 #include <utils/AtomicInt.h>
 #include <string>
-#include <map>
 #include <functional>
 class OpenGLEngine;
 class OpenGLMeshRenderData;

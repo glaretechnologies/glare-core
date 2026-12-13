@@ -8,6 +8,9 @@ Copyright Glare Technologies Limited 2025 -
 
 #include "OpenGLEngine.h"
 #include "IncludeOpenGL.h"
+#include "PBO.h"
+#include "VBO.h"
+#include "TextureLoading.h"
 #include "../graphics/TextureData.h"
 #include "../maths/mathstypes.h"
 #include <utils/KillThreadMessage.h>

@@ -9,7 +9,6 @@ Copyright Glare Technologies Limited 2026 -
 #include "../graphics/GaussianSplatData.h"
 #include "../maths/Quat.h"
 #include "../maths/Vec4f.h"
-#include "../physics/jscol_aabbox.h"
 #include "../utils/Platform.h"
 #include "../utils/Reference.h"
 #include "../utils/ThreadMessage.h"
