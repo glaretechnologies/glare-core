@@ -1,7 +1,7 @@
 
-in vec3 pos_cs;
-in vec2 texture_coords;
-in vec3 dir_ws;
+in highp vec3 pos_cs;
+in highp vec2 texture_coords;
+in highp vec3 dir_ws;
 
 uniform vec4 diffuse_colour;
 uniform int have_texture;
@@ -11,7 +11,7 @@ uniform sampler2D blue_noise_tex;
 uniform sampler2D fbm_tex;
 uniform sampler2D cirrus_tex;
 uniform mat3 texture_matrix;
-uniform vec3 env_campos_ws;
+uniform highp vec3 env_campos_ws;
 uniform sampler2D aurora_tex;
 
 
@@ -22,15 +22,18 @@ out vec4 colour_out;
 
 // https://www.shadertoy.com/view/MdcfDj
 // LICENSE: http://unlicense.org/
-#define M1 1597334677U     //1719413*929
-#define M2 3812015801U     //140473*2467*11
-float hash( uvec2 q )
+float hash( highp uvec2 q )
 {
-	q *= uvec2(M1, M2); 
+	const highp uint M1 = 1597334677U;     //1719413*929
+	const highp uint M2 = 3812015801U;     //140473*2467*11
+	highp uvec2 mult = uvec2(M1, M2);
+	q *= mult;
 
-	uint n = (q.x ^ q.y) * M1;
+	highp uint n = (q.x ^ q.y) * M1;
 
-	return float(n) * (1.0/float(0xffffffffU));
+	highp float nf = float(n);
+	const highp float inv_u32_max = 1.0 / 4294967295.0;
+	return float(nf * inv_u32_max);
 }
 
 
@@ -86,7 +89,7 @@ float evalStarfield(vec2 p, uint seed)
 void main()
 {
 	// Col = spectral radiance * 1.0e-9
-	vec4 col;
+	highp vec4 col;
 	if(have_texture != 0)
 		// Multiply x coord by 2 since we just have one half of the sphere encoded in the env map.
 		col = texture(diffuse_tex, (texture_matrix * vec3(texture_coords.x * 2.0, texture_coords.y, 1.0)).xy);
@@ -99,10 +102,10 @@ void main()
 	// NOTE: actual cos(sun_angle) is 0.999989208346.
 	// Using the smoothstep for the sun results in a larger visible sun, so a scale of about 0.4 compensates for that (eyeballed).
 	// Reduce the scale even more because the sun glare is kind of annoying.
-	float sunscale = 0.15;
-	const float sun_solid_angle = 0.00006780608; // See SkyModel2Generator::makeSkyEnvMap();
-	vec4 suncol = sun_spec_rad_times_solid_angle * (1.0 / sun_solid_angle) * sunscale;
-	float d = dot(sundir_cs.xyz, normalize(pos_cs));
+	highp float sunscale = 0.15;
+	const highp float sun_solid_angle = 0.00006780608; // See SkyModel2Generator::makeSkyEnvMap();
+	highp vec4 suncol = sun_spec_rad_times_solid_angle * (1.0 / sun_solid_angle) * sunscale;
+	highp float d = dot(sundir_cs.xyz, normalize(pos_cs));
 	col = mix(col, suncol, smoothstep(0.99997, 0.9999892083461507, d));
 
 

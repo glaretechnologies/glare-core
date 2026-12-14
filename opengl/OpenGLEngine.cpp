@@ -2310,13 +2310,6 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		if(use_bindless_textures)
 			preprocessor_defines += "#extension GL_ARB_bindless_texture : require\n";
 
-#if defined(EMSCRIPTEN)
-		preprocessor_defines += "precision mediump float;\n"; // WebGL needs this stuff.
-		preprocessor_defines += "precision mediump sampler2DShadow;\n";
-		preprocessor_defines += "precision mediump sampler2DArray;\n";
-		preprocessor_defines += "precision mediump usampler2D;\n";
-#endif
-
 		int use_glsl_version = 330;
 #if !defined(OSX) && !defined(EMSCRIPTEN)
 		if(gl3wIsSupported(4, 3))

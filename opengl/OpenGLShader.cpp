@@ -38,10 +38,25 @@ OpenGLShader::OpenGLShader(const std::string& path_, const std::string& version_
 		const std::string shader_src = FileUtils::readEntireFileTextMode(path);
 
 		const std::string version = version_directive + "\n";
+#if defined(EMSCRIPTEN)
+		// GLSL ES 3.00 vertex shaders already default to highp float/int; only fragment shaders need a default float
+		// precision (and explicit precisions for shadow/array/uint samplers).  Keeping vertex shaders at highp avoids
+		// quantising world-space positions, matrices, UVs and oct16-packed normals to fp16 on mobile GPUs.
+		const string_view precision_preamble = (shader_type == GL_FRAGMENT_SHADER)
+			? "precision mediump float;\n"
+			  "precision mediump sampler2D;\n"
+			  "precision mediump samplerCube;\n"
+			  "precision highp sampler2DShadow;\n"
+			  "precision mediump sampler2DArray;\n"
+			  "precision mediump usampler2D;\n"
+			: "";
+#else
+		const string_view precision_preamble = "";
+#endif
 		const string_view line_directive = "#line 1\n"; // Restart line numbering at one again, for more informative error messages, see https://www.khronos.org/opengl/wiki/Core_Language_(GLSL)#Version ('#line directive')
 
-		const char* shader_strings[] = { version.c_str(),       preprocessor_defines.c_str(),       line_directive.data(),        shader_src.c_str() };
-		const GLint lengths[] =        { (GLint)version.size(), (GLint)preprocessor_defines.size(), (GLint)line_directive.size(), (GLint)shader_src.size() };
+		const char* shader_strings[] = { version.c_str(),       precision_preamble.data(),        preprocessor_defines.c_str(),       line_directive.data(),        shader_src.c_str() };
+		const GLint lengths[] =        { (GLint)version.size(), (GLint)precision_preamble.size(), (GLint)preprocessor_defines.size(), (GLint)line_directive.size(), (GLint)shader_src.size() };
 
 		glShaderSource(shader, /*count=*/(GLsizei)staticArrayNumElems(shader_strings), shader_strings, lengths);
 

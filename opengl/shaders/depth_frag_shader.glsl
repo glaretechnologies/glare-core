@@ -1,7 +1,7 @@
 
-in vec2 texture_coords;
+in highp vec2 texture_coords;
 in vec3 normal_ws;
-in vec3 pos_ws;
+in highp vec3 pos_ws;
 
 #if !USE_BINDLESS_TEXTURES
 uniform sampler2D diffuse_tex;
@@ -49,9 +49,9 @@ layout (std140) uniform DepthUniforms
 	float begin_fade_out_distance;
 	float end_fade_out_distance;
 
-	float materialise_lower_z;
-	float materialise_upper_z;
-	float materialise_start_time;
+	highp float materialise_lower_z;
+	highp float materialise_upper_z;
+	highp float materialise_start_time;
 
 	float padding_d0;
 	float padding_d1;
@@ -75,14 +75,14 @@ layout (std140) uniform DepthUniforms
 void main()
 {
 #if ALPHA_TEST
-	vec2 use_texture_coords = texture_coords; // TODO: Add GENERATE_PLANAR_UVS support
+	highp vec2 use_texture_coords = texture_coords; // TODO: Add GENERATE_PLANAR_UVS support
 	
 	#if IMPOSTER
 	if((MAT_UNIFORM.flags & IMPOSTER_TEX_HAS_MULTIPLE_ANGLES) != 0)
 		use_texture_coords.x *= 0.25; // Pick one of the sprites from the sprite-sheet
 	#endif
 
-	vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
+	highp vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
 	vec4 col = texture(DIFFUSE_TEX, main_tex_coords);
 	if(col.a < 0.5f)
 		discard;
@@ -97,8 +97,8 @@ void main()
 
 
 #if IMPOSTER || IMPOSTERABLE
-	vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
-	float depth = -pos_cs.z;
+	highp vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
+	highp float depth = -pos_cs.z;
 	
 	float pixel_hash = texture(blue_noise_tex, gl_FragCoord.xy * (1.f / 64.f)).x;
 
@@ -120,7 +120,7 @@ void main()
 
 #if MATERIALISE_EFFECT
 	// box mapping
-	vec2 materialise_coords;
+	highp vec2 materialise_coords;
 	if(abs(normal_ws.x) > abs(normal_ws.y))
 	{
 		if(abs(normal_ws.x) > abs(normal_ws.z)) // |x| > |z| && |x| > |y|
@@ -148,9 +148,10 @@ void main()
 		discard;
 	if(use_frac >= band_1_centre /*+ 0.05*/ && use_frac < band_2_centre)
 	{
-		vec2 hex_centre = closestHexCentre(materialise_coords * 40.0);
+		highp vec2 hex_centre = closestHexCentre(materialise_coords * 40.0);
 
-		float materialise_pixel_hash = hash(uvec2(hex_centre + vec2(100000.0,100000.0)));
+		highp uvec2 hex_id = uvec2(hex_centre + vec2(100000.0, 100000.0));
+		float materialise_pixel_hash = hash(hex_id);
 
 		float hex_interior_frac = (time - MAT_UNIFORM.materialise_start_time) * sweep_speed_factor;// - materialise_stage - 0.3;
 		if(hex_interior_frac < materialise_pixel_hash + /*fill-in delay=*/0.7 + sweep_frac)

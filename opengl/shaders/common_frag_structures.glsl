@@ -4,31 +4,31 @@
 // Should be the same layout as in OpenGLEngine.h
 layout (std140) uniform MaterialCommonUniforms
 {
-	mat4 frag_view_matrix; // World space to camera space matrix
+	highp mat4 frag_view_matrix; // World space to camera space matrix (highp for world-space translation)
 	vec4 sundir_cs; // Dir to sun.
 	vec4 sundir_ws; // Dir to sun.
 	vec4 sun_spec_rad_times_solid_angle;
 	vec4 sky_av_spec_rad;
 	vec4 sun_and_sky_av_spec_rad;
 	vec4 air_scattering_coeffs;
-	vec4 mat_common_campos_ws;
-	float near_clip_dist;
-	float far_clip_dist;
-	float time;
+	highp vec4 mat_common_campos_ws; // highp: world-space camera position
+	highp float near_clip_dist;
+	highp float far_clip_dist;
+	highp float time; // highp: monotonically increasing seconds; loses precision / overflows in fp16
 	float l_over_w; // lens_sensor_dist / sensor width
 	float l_over_h; // lens_sensor_dist / sensor height
 	float env_phi;
-	float water_level_z;
+	highp float water_level_z;
 	int camera_type; // OpenGLScene::CameraType
 
-	int mat_common_flags;
-	float cloud_layer_mid_z; // Altitude the cloud env map is parallax-corrected against.  See sampleCloudEnvMapWithParallax().
+	highp int mat_common_flags;
+	highp float cloud_layer_mid_z; // Altitude the cloud env map is parallax-corrected against.  See sampleCloudEnvMapWithParallax().
 	float w_over_l; // 1 / l_over_w, so shaders can multiply instead of divide
 	float h_over_l; // 1 / l_over_h
 
 	highp mat4 frag_shadow_texture_matrix[5]; // highp since WebGL fragment shaders default to mediump, which is too coarse for shadow map coordinates.
 
-	vec4 probe_grid_origin; // xyz = world space position of grid probe (0, 0, 0).  w = probe spacing.
+	highp vec4 probe_grid_origin; // xyz = world space position of grid probe (0, 0, 0).  w = probe spacing.
 	ivec4 probe_grid_dims;  // xyz = number of probes along each axis.  w = atlas index of grid probe (0, 0, 0).
 
 	// Per-cascade shadow map depth bias scale: (world size of a depth map texel) / (depth range of that cascade's
@@ -127,9 +127,9 @@ struct MaterialData
 	float begin_fade_out_distance;
 	float end_fade_out_distance;
 
-	float materialise_lower_z; // For imposters: begin_fade_in_distance.
-	float materialise_upper_z; // For imposters: end_fade_in_distance.
-	float materialise_start_time; // For participating media and decals which use dopacity_dt: spawn time
+	highp float materialise_lower_z; // For imposters: begin_fade_in_distance.
+	highp float materialise_upper_z; // For imposters: end_fade_in_distance.
+	highp float materialise_start_time; // For participating media and decals which use dopacity_dt: spawn time
 
 	float dopacity_dt; // dopacity/dt
 
@@ -141,7 +141,7 @@ struct MaterialData
 // Should match LightGPUData struct in OpenGLEngine.h
 struct LightData
 {
-	vec4 pos;
+	highp vec4 pos; // highp: world-space position
 	vec4 dir;
 	vec4 col;
 	int light_type; // 0 = point light, 1 = spotlight
