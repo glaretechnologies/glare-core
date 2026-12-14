@@ -1,8 +1,8 @@
 
-in vec3 normal_ws;
+in highp vec3 normal_ws;
 //in vec3 pos_cs;
 #if GENERATE_PLANAR_UVS
-in vec3 pos_os;
+in highp vec3 pos_os;
 #endif
 in highp vec3 pos_ws; // highp for shadow map lookups and world-space texture coordinates.
 in highp vec2 texture_coords; // highp, as WebGL defaults to mediump, which is 16-bit on mobile GPUs, and texture coordinates get scaled up a lot (e.g. terrain detail maps).
@@ -25,7 +25,7 @@ flat in int combined_mat_index;
 #endif
 
 #if DECAL
-in mat4 world_to_ob;
+in highp mat4 world_to_ob;
 
 #if NORMAL_TEXTURE_IS_UINT
 uniform usampler2D main_normal_texture;
@@ -33,7 +33,7 @@ uniform usampler2D main_normal_texture;
 uniform sampler2D main_normal_texture;
 #endif
 
-uniform sampler2D main_depth_texture;
+uniform highp sampler2D main_depth_texture;
 #endif // end #if DECAL
 
 #if !USE_BINDLESS_TEXTURES
@@ -84,7 +84,7 @@ uniform sampler2DArray caustic_tex; // One layer per caustic animation frame.
 #if SSAO_SUPPORT
 uniform sampler2D ssao_tex;
 uniform sampler2D ssao_specular_tex;
-uniform sampler2D prepass_depth_tex; // SSAO prepass depth texture
+uniform highp sampler2D prepass_depth_tex; // SSAO prepass depth texture
 #if NORMAL_TEXTURE_IS_UINT
 uniform usampler2D prepass_normal_tex;// SSAO prepass normal texture
 #else
@@ -155,7 +155,7 @@ layout (std140) uniform PhongUniforms
 
 #if BLOB_SHADOWS
 uniform int num_blob_positions;
-uniform vec4 blob_positions[8];
+uniform highp vec4 blob_positions[8]; // highp: world-space positions
 #endif
 
 
@@ -188,14 +188,14 @@ layout(location = 1) out vec3 normal_out;
 
 #if DECAL
 // See 'Calculations for recovering depth values from depth buffer' in OpenGLEngine.cpp
-float getDepthFromDepthTexture(vec2 pos_ss)
+highp float getDepthFromDepthTexture(vec2 pos_ss)
 {
 	return getDepthFromDepthTextureValue(near_clip_dist, texture(main_depth_texture, pos_ss).x);
 }
 #endif // DECAL
 
 
-vec3 removeComponentInDir(vec3 v, vec3 unit_dir)
+highp vec3 removeComponentInDir(highp vec3 v, highp vec3 unit_dir)
 {
 	return v - unit_dir * dot(v, unit_dir);
 }
@@ -232,7 +232,7 @@ vec3 computeFresnelReflectance(float h_cos_theta, vec3 refl_diffuse_col, float f
 
 void main()
 {
-	vec3 unit_normal_ws; // Will be normalised below before being used.
+	highp vec3 unit_normal_ws; // highp for accurate specular highlights and dFdx/dFdy cross products.  Normalised below before use.
 	highp vec2 use_texture_coords = texture_coords;
 	if((MAT_UNIFORM.flags & HAVE_SHADING_NORMALS_FLAG) != 0)
 	{
@@ -240,12 +240,12 @@ void main()
 	}
 	else
 	{
-		vec3 dp_dx, dp_dy, N_g;
+		highp vec3 dp_dx, dp_dy, N_g;
 #if GENERATE_PLANAR_UVS
 		// For voxels: Compute texture coords based on object-space geometric normal.
 		dp_dx = dFdx(pos_os);
 		dp_dy = dFdy(pos_os);
-		vec3 N_g_os = cross(dp_dx, dp_dy);
+		highp vec3 N_g_os = cross(dp_dx, dp_dy);
 
 		if(abs(N_g_os.x) > abs(N_g_os.y) && abs(N_g_os.x) > abs(N_g_os.z))
 		{
@@ -294,8 +294,8 @@ void main()
 #endif
 
 
-	vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
-	vec3 cam_to_pos_ws = pos_ws - mat_common_campos_ws.xyz;
+	highp vec3 pos_cs = (frag_view_matrix * vec4(pos_ws, 1.0)).xyz;
+	highp vec3 cam_to_pos_ws = pos_ws - mat_common_campos_ws.xyz;
 	highp vec3 shadow_pos_ws = pos_ws;
 
 
@@ -315,10 +315,10 @@ void main()
 		vec3 src_normal_ws = oct_to_float32x3(unorm8x3_to_snorm12x2(texture(main_normal_texture, pos_ss).xyz)); // Read normal from normal texture
 #endif
 
-		float depth = getDepthFromDepthTexture(pos_ss); // Get depth from depth buffer for existing fragment
-		vec3 src_pos_ws = mat_common_campos_ws.xyz + normalize(cam_to_pos_ws) * (depth / dir_dot_forwards); // position in world space of existing fragment TODO: take into account cos(theta)?
+		highp float depth = getDepthFromDepthTexture(pos_ss); // Get depth from depth buffer for existing fragment
+		highp vec3 src_pos_ws = mat_common_campos_ws.xyz + normalize(cam_to_pos_ws) * (depth / dir_dot_forwards); // position in world space of existing fragment TODO: take into account cos(theta)?
 
-		vec3 pos_os = (world_to_ob * vec4(src_pos_ws, 1.0)).xyz; // Transform src position in world space into position in decal object space.
+		highp vec3 pos_os = (world_to_ob * vec4(src_pos_ws, 1.0)).xyz; // Transform src position in world space into position in decal object space.
 
 		use_texture_coords.x = pos_os.x;
 		use_texture_coords.y = pos_os.y;
@@ -409,11 +409,11 @@ void main()
 		// abs() since only the tilt matters, and shadow casters are rendered with culling disabled.
 		pre_normal_map_sun_cos_theta = abs(dot(normalize(unit_normal_ws), sundir_ws.xyz));
 
-		vec2 st = main_tex_coords;
+		highp vec2 st = main_tex_coords;
 		vec3 norm_map_v = texture(NORMAL_MAP, st).xyz;
 		norm_map_v = norm_map_v * 2.0 - vec3(1.0);
 #if VERT_TANGENTS
-		vec3 bitangent_ws = cross(unit_normal_ws, tangent_ws.xyz) * tangent_ws.w; // From GLTF spec
+		highp vec3 bitangent_ws = cross(unit_normal_ws, tangent_ws.xyz) * tangent_ws.w; // From GLTF spec
 
 		unit_normal_ws = normalize(
 			tangent_ws.xyz   * norm_map_v.x + 
@@ -421,24 +421,24 @@ void main()
 			unit_normal_ws * norm_map_v.z
 		);
 #else
-		vec3 dp_dx = dFdx(pos_ws);
-		vec3 dp_dy = dFdy(pos_ws);
+		highp vec3 dp_dx = dFdx(pos_ws);
+		highp vec3 dp_dy = dFdy(pos_ws);
 
 		// ( ds/dx  ds/dy )
 		// ( dt/dx  dt/dy )
-		mat2 dst_dxy;
+		highp mat2 dst_dxy;
 		dst_dxy[0] = dFdx(st);
 		dst_dxy[1] = dFdy(st);
 
 		// ( dx/ds  dx/dt )
 		// ( dy/ds  dy/dt )
-		mat2 dxy_dst = inverse(dst_dxy);
+		highp mat2 dxy_dst = inverse(dst_dxy);
 
 		// Compute dp/ds and dp/dt
 		// dp/ds = dp/dx dx/ds + dp/dy dy/ds
 		// dp/dt = dp/dx dx/dt + dp/dy dy/dt
-		vec3 dp_ds = dp_dx * dxy_dst[0].x + dp_dy * dxy_dst[0].y;
-		vec3 dp_dt = dp_dx * dxy_dst[1].x + dp_dy * dxy_dst[1].y;
+		highp vec3 dp_ds = dp_dx * dxy_dst[0].x + dp_dy * dxy_dst[0].y;
+		highp vec3 dp_dt = dp_dx * dxy_dst[1].x + dp_dy * dxy_dst[1].y;
 
 		unit_normal_ws = normalize(unit_normal_ws); // removeComponentInDir requires a unit direction.
 		dp_ds = normalize(removeComponentInDir(dp_ds, unit_normal_ws));
@@ -485,9 +485,9 @@ void main()
 	float sun_light_cos_theta_factor = max(0.f, light_cos_theta);
 #endif
 
-	float cam_to_pos_dist = length(cam_to_pos_ws);
-	vec3 unit_cam_to_pos_ws = cam_to_pos_ws / cam_to_pos_dist;
-	vec3 frag_to_cam_ws = -unit_cam_to_pos_ws;
+	highp float cam_to_pos_dist = length(cam_to_pos_ws);
+	highp vec3 unit_cam_to_pos_ws = cam_to_pos_ws / cam_to_pos_dist;
+	highp vec3 frag_to_cam_ws = -unit_cam_to_pos_ws;
 
 
 	vec4 refl_diffuse_col = use_diffuse_colour; // Reflective linear colour of surface.  W coord is alpha.
@@ -600,11 +600,11 @@ void main()
 		{
 			// Sand texture coordinates and their derivatives, computed here in uniform control flow, for textureGrad() in the branch below.
 			const float sand_tex_size_m = 8.0; // Width of the sand texture in metres
-			vec2 sand_uvs = pos_ws.xy * (1.0 / sand_tex_size_m);
+			highp vec2 sand_uvs = pos_ws.xy * (1.0 / sand_tex_size_m);
 			vec2 sand_uvs_dx = dFdx(sand_uvs);
 			vec2 sand_uvs_dy = dFdy(sand_uvs);
 
-			float h = pos_ws.z - water_level_z;
+			highp float h = pos_ws.z - water_level_z;
 			float unit_normal_z = normalize(unit_normal_ws).z;
 			const float max_beach_h = 4.1; // Upper bound on beach_top + 0.2 below (fbm() is at most ~1.03).  Update if the beach_top formula changes.
 			if((sed_weight > 0.0) && (unit_normal_z > 0.85) && (h < max_beach_h))
@@ -810,11 +810,11 @@ void main()
 
 	float final_fresnel_scale = MAT_UNIFORM.fresnel_scale * (1.0 - square(final_roughness)); // Reduce fresnel reflection at higher roughnesses
 
-	float alpha2 = alpha2ForRoughness(final_roughness);
+	highp float alpha2 = alpha2ForRoughness(final_roughness);
 
 	//----------------------- Direct lighting from interior lights ----------------------------
 	// light_indices are packed from index 0 with -1 filling the unused tail, so if index 0 is -1 there are no local lights.
-	vec3 local_light_radiance = vec3(0.f);
+	highp vec3 local_light_radiance = vec3(0.f);
 	if(light_indices_0.x >= 0)
 	{
 		int indices[8];
@@ -836,9 +836,9 @@ void main()
 
 			vec3 light_emitted_radiance = light_data[light_index].col.xyz;
 
-			vec3 pos_to_light = light_data[light_index].pos.xyz - pos_ws;
-			float pos_to_light_len2 = dot(pos_to_light, pos_to_light);
-			vec3 unit_pos_to_light = pos_to_light * inversesqrt(pos_to_light_len2);
+			highp vec3 pos_to_light = light_data[light_index].pos.xyz - pos_ws;
+			highp float pos_to_light_len2 = dot(pos_to_light, pos_to_light);
+			highp vec3 unit_pos_to_light = pos_to_light * inversesqrt(pos_to_light_len2);
 
 			float dir_factor;
 			if(light_data[light_index].light_type == 0) // Point light:
@@ -848,7 +848,7 @@ void main()
 			else
 			{
 				// light_type == 1: spotlight
-				float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, unit_pos_to_light);
+				float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, vec3(unit_pos_to_light));
 				dir_factor =
 					//smoothstep(0.4f, 0.9f, from_light_cos_angle) * 0.03 + // A little light outside of the main cone
 					smoothstep(light_data[light_index].cone_min_cos_angle, light_data[light_index].cone_max_cos_angle, from_light_cos_angle);
@@ -857,14 +857,16 @@ void main()
 			float cos_theta_term = max(0.f, dot(unit_normal_ws, unit_pos_to_light));
 
 			// Compute specular bsdf
-			vec3 h_ws = normalize(unit_pos_to_light - unit_cam_to_pos_ws);
-			float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
-			vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
+			highp vec3 h_sum = unit_pos_to_light - unit_cam_to_pos_ws;
+			highp float h_len2 = dot(h_sum, h_sum);
+			highp vec3 h_ws = (h_len2 > 1.0e-12) ? (h_sum * inversesqrt(h_len2)) : unit_normal_ws;
+			highp float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
+			vec3 specular_fresnel = computeFresnelReflectance(float(h_cos_theta), refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
 
-			vec3 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * specular_fresnel;
+			highp vec3 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * specular_fresnel;
 
-			vec3 bsdf = diffuse_bsdf + specular.xyz;
-			vec3 reflected_radiance = bsdf * cos_theta_term * light_emitted_radiance * dir_factor / pos_to_light_len2;
+			highp vec3 bsdf = diffuse_bsdf + specular;
+			highp vec3 reflected_radiance = bsdf * (cos_theta_term * dir_factor / pos_to_light_len2) * light_emitted_radiance;
 
 			local_light_radiance += reflected_radiance;
 		}
@@ -872,18 +874,23 @@ void main()
 
 
 	//------------- Compute specular microfacet terms for sun lighting --------------
-	vec3 specular = vec3(0.0);
+	highp vec3 specular = vec3(0.0);
 	if(light_cos_theta > 0.0)//> -0.3)
 	{
-		vec3 h_ws = normalize(frag_to_cam_ws + sundir_ws.xyz);
-		float shadow_factor = light_cos_theta;//smoothstep(-0.3, 0.0, light_cos_theta);
-		float h_cos_theta = max(0.0, dot(h_ws, unit_normal_ws));
+		highp vec3 h_sum = frag_to_cam_ws + sundir_ws.xyz;
+		highp float h_len2 = dot(h_sum, h_sum);
+		if(h_len2 > 1.0e-12)
+		{
+			highp vec3 h_ws = h_sum * inversesqrt(h_len2);
+			float shadow_factor = light_cos_theta;//smoothstep(-0.3, 0.0, light_cos_theta);
+			highp float h_cos_theta = max(0.0, dot(h_ws, unit_normal_ws));
 
-		float V = smithMaskingShadowingV(unit_normal_ws, sundir_ws.xyz, frag_to_cam_ws, alpha2);
+			highp float V = smithMaskingShadowingV(unit_normal_ws, sundir_ws.xyz, frag_to_cam_ws, alpha2);
 
-		vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
+			vec3 specular_fresnel = computeFresnelReflectance(float(h_cos_theta), refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
 
-		specular = V * trowbridgeReitzPDF(h_cos_theta, alpha2) * specular_fresnel * shadow_factor;
+			specular = (V * trowbridgeReitzPDF(h_cos_theta, alpha2) * shadow_factor) * specular_fresnel;
+		}
 	}
 
 
@@ -991,24 +998,26 @@ void main()
 #if BLOB_SHADOWS
 	for(int i=0; i<num_blob_positions; ++i)
 	{
-		vec3 pos_to_blob_centre = blob_positions[i].xyz - pos_ws;
-		float r = 0.4;
-		float r2 = r * r;
-		float d2 = dot(pos_to_blob_centre, pos_to_blob_centre); // d^2
-	
-//		float bl = max(0.f, dot(unit_normal_ws, normalize(pos_to_blob_centre))) * min(1.f, r2 / d2);
-		float bl = max(0.f, dot(unit_normal_ws, pos_to_blob_centre) * inversesqrt(d2)) * min(1.f, r2 / d2);
-	
-		float vis = 1.0 - bl * 0.7f;
-		sky_irradiance *= vis;
-		local_light_radiance *= vis;
+		highp vec3 pos_to_blob_centre = blob_positions[i].xyz - pos_ws;
+		const highp float r = 0.4;
+		const highp float r2 = r * r;
+		highp float d2 = dot(pos_to_blob_centre, pos_to_blob_centre); // d^2
+
+		if(d2 > 1.0e-6)
+		{
+			float bl = float(max(0.0, dot(unit_normal_ws, pos_to_blob_centre) * inversesqrt(d2)) * min(1.0, r2 / d2));
+
+			float vis = 1.0 - bl * 0.7f;
+			sky_irradiance *= vis;
+			local_light_radiance *= vis;
+		}
 	}
 #endif
 
 
 	// Reflect cam-to-fragment vector in ws normal
-	vec3 reflected_dir_ws = unit_cam_to_pos_ws - unit_normal_ws * (2.0 * dot(unit_normal_ws, unit_cam_to_pos_ws));
-	float frag_depth = -pos_cs.z;
+	highp vec3 reflected_dir_ws = unit_cam_to_pos_ws - unit_normal_ws * (2.0 * dot(unit_normal_ws, unit_cam_to_pos_ws));
+	highp float frag_depth = -pos_cs.z;
 
 	vec3 spec_refl_light = vec3(0.0); // spectral radiance * 1.0e-9
 	vec4 ssr_val = vec4(0.0); // xyz = SSR hit spectral radiance * coverage, w = hit coverage.  See ssr_blur_pyramid_frag_shader.glsl.
@@ -1159,9 +1168,10 @@ void main()
 			//========================= Do specular reflection of environment, weighted by fresnel factor ============================
 	
 			// Look up env map for reflected dir
-			int map_lower = int(final_roughness * 6.9999);
+			highp float map_f = final_roughness * 6.9999;
+			int map_lower = int(map_f);
 			int map_higher = map_lower + 1;
-			float map_t = final_roughness * 6.9999 - float(map_lower);
+			float map_t = float(map_f) - float(map_lower);
 
 			float refl_theta = fastApproxACos(reflected_dir_ws.z);
 			float refl_phi = fastApproxAtan(reflected_dir_ws.y, reflected_dir_ws.x) - env_phi; // env_phi term is to rotate reflection so it aligns with env rotation.
@@ -1217,7 +1227,7 @@ void main()
 #if UNDERWATER_CAUSTICS
 	// Caustics are projected onto a plane normal to the direction to the sun.  The texture repeats every metre.
 	// Computed outside the branch below, as the derivatives would be undefined inside it.
-	vec2 caustic_uv = vec2(dot(pos_ws, caustic_right_ws.xyz), dot(pos_ws, caustic_up_ws.xyz));
+	highp vec2 caustic_uv = vec2(dot(pos_ws, caustic_right_ws.xyz), dot(pos_ws, caustic_up_ws.xyz));
 	vec2 caustic_uv_dx = dFdx(caustic_uv);
 	vec2 caustic_uv_dy = dFdy(caustic_uv);
 #endif
@@ -1276,7 +1286,7 @@ void main()
 	
 #if MATERIALISE_EFFECT
 	// box mapping
-	vec2 materialise_coords;
+	highp vec2 materialise_coords;
 	if(abs(unit_normal_ws.x) > abs(unit_normal_ws.y))
 	{
 		if(abs(unit_normal_ws.x) > abs(unit_normal_ws.z)) // |x| > |z| && |x| > |y|
@@ -1306,10 +1316,11 @@ void main()
 		discard;
 	if(use_frac >= band_1_centre + 0.05 && use_frac < band_2_centre)
 	{
-		vec2 hex_centre = closestHexCentre(materialise_coords * 40.0);
+		highp vec2 hex_centre = closestHexCentre(materialise_coords * 40.0);
 		float hex_frac = hexFracToEdge(hex_centre - materialise_coords * 40.0);
 
-		float materialise_pixel_hash = hash(uvec2(hex_centre + vec2(100000.0,100000.0)));
+		highp uvec2 hex_id = uvec2(hex_centre + vec2(100000.0, 100000.0));
+		float materialise_pixel_hash = hash(hex_id);
 
 		float hex_interior_frac = (time - MAT_UNIFORM.materialise_start_time) * sweep_speed_factor;// - materialise_stage - 0.3;
 		if(hex_interior_frac < materialise_pixel_hash + /*fill-in delay=*/0.7 + sweep_frac)
@@ -1323,7 +1334,7 @@ void main()
 #endif // MATERIALISE_EFFECT
 
 
-	vec3 col =
+	highp vec3 col =
 		sky_irradiance * refl_diffuse_col.xyz * (1.0 / PI) * (1.0 - refl_fresnel) * (1.0 - final_metallic_frac) +  // diffuse reflection part of BRDF * incoming radiance from sky
 		spec_refl_light * refl_fresnel + // Specular reflection of sky or local environment with SSR
 		sun_light * direct_sun_diffuse_col * ((1.0 - refl_fresnel) * (1.0 - final_metallic_frac) * (1.0 / PI) * sun_light_cos_theta_factor) + //  Diffuse substrate part of BRDF * direct sun light
