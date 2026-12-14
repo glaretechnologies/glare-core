@@ -1,9 +1,9 @@
 // Common code used in various shaders
 
 
-const float PI       = 3.1415926535897932384626433832795;
-const float RECIP_PI = 0.31830988618379067153776752674503;
-const float PI_2     = 1.5707963267948966192313216916398;
+const highp float PI       = 3.1415926535897932384626433832795;
+const highp float RECIP_PI = 0.31830988618379067153776752674503;
+const highp float PI_2     = 1.5707963267948966192313216916398;
 
 
 // From SRGBUtils::fastApproxLinearSRGBToNonLinearSRGB().
@@ -37,32 +37,38 @@ float square(float x) { return x*x; }
 float pow4(float x) { return (x*x)*(x*x); }
 float pow5(float x) { return (x*x)*(x*x)*x; }
 
+highp float highpSquare(highp float x) { return x*x; }
+highp float highpPow4(highp float x) { return highpSquare(highpSquare(x)); }
+
 
 float length2(vec2 v) { return dot(v, v); }
 
-float alpha2ForRoughness(float r)
+// Microfacet specular terms require highp on mobile GPUs: at roughness = 0.04, alpha2 = r^4 = 2.56e-6 is subnormal
+// in fp16 (and flushes to 0 on FTZ GPUs), (alpha2 - 1.0) rounds to -1.0 for roughness < 0.15 causing divide-by-zero
+// at the highlight peak, and peak D (~124,000) overflows fp16 max (65504).
+highp float alpha2ForRoughness(highp float r)
 {
-	return pow4(r);
+	return highpPow4(r);
 }
 
-float trowbridgeReitzPDF(float cos_theta, float alpha2)
+highp float trowbridgeReitzPDF(highp float cos_theta, highp float alpha2)
 {
-	return /*cos_theta **/ alpha2 / (PI * square(square(cos_theta) * (alpha2 - 1.0) + 1.0));
+	return /*cos_theta **/ alpha2 / (PI * highpSquare(highpSquare(cos_theta) * (alpha2 - 1.0) + 1.0));
 }
 
 
 // From https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.pdf, B.3.2. Specular BRDF
 // Note that we know dot(H, L) >= 0 and dot(H, V) >= from how we constructed H.
-float smithMaskingShadowingV(vec3 N, /*vec3 H, */vec3 L, vec3 V, float alpha2)
+highp float smithMaskingShadowingV(highp vec3 N, /*vec3 H, */highp vec3 L, highp vec3 V, highp float alpha2)
 {
-	float N_dot_L = dot(N, L);
-	float N_dot_V = dot(N, V);
+	highp float N_dot_L = dot(N, L);
+	highp float N_dot_V = dot(N, V);
 	if(N_dot_L <= 0.0 || N_dot_V <= 0.0)
 		return 0.0;
 
 	return 1.0 / (
-		(N_dot_L + sqrt(alpha2 + (1.0 - alpha2)*square(N_dot_L))) * 
-		(N_dot_V + sqrt(alpha2 + (1.0 - alpha2)*square(N_dot_V)))
+		(N_dot_L + sqrt(alpha2 + (1.0 - alpha2) * highpSquare(N_dot_L))) *
+		(N_dot_V + sqrt(alpha2 + (1.0 - alpha2) * highpSquare(N_dot_V)))
 	);
 }
 
@@ -98,9 +104,9 @@ float metallicFresnelApprox(float cos_theta, float r_0)
 	return r_0 + (1.0 - r_0)*pow5(1.0 - cos_theta);
 }
 
-float rayPlaneIntersect(vec3 raystart, vec3 ray_unitdir, float plane_h)
+highp float rayPlaneIntersect(highp vec3 raystart, vec3 ray_unitdir, highp float plane_h)
 {
-	float start_to_plane_dist = raystart.z - plane_h;
+	highp float start_to_plane_dist = raystart.z - plane_h;
 
 	return start_to_plane_dist / -ray_unitdir.z;
 }
@@ -236,24 +242,24 @@ const vec2 samples[NUM_SHADOW_SAMPLES] = vec2[](
 #endif
 
 // Returns a value approximately in [-1, 1]
-float fbm(vec2 p, in sampler2D fbm_tex)
+float fbm(highp vec2 p, in sampler2D fbm_tex)
 {
 	return (texture(fbm_tex, p).x - 0.5) * 2.f;
 }
 
 // Returns a value approximately in [0, 1]
-float fbm01(vec2 p, in sampler2D fbm_tex)
+float fbm01(highp vec2 p, in sampler2D fbm_tex)
 {
 	return texture(fbm_tex, p).x;
 }
 
 highp vec2 rot(highp vec2 p) // highp as this is used on texture coordinates, which can be large.
 {
-	float theta = 1.618034 * 3.141592653589 * 2.0;
+	highp float theta = 1.618034 * 3.141592653589 * 2.0;
 	return vec2(cos(theta) * p.x - sin(theta) * p.y, sin(theta) * p.x + cos(theta) * p.y);
 }
 
-float fbmMix(vec2 p, in sampler2D fbm_tex)
+float fbmMix(highp vec2 p, in sampler2D fbm_tex)
 {
 	return
 		fbm(p, fbm_tex) +
@@ -263,7 +269,7 @@ float fbmMix(vec2 p, in sampler2D fbm_tex)
 
 // As fbmMix(), but with an explicit mip level.  Needed by callers that sample inside a loop, where the implicit
 // derivatives are not well defined.  The second octave is at twice the frequency, so it takes one mip level more.
-float fbmMixLod(vec2 p, in sampler2D fbm_tex, float lod)
+float fbmMixLod(highp vec2 p, in sampler2D fbm_tex, float lod)
 {
 	return
 		(textureLod(fbm_tex, p, lod).x - 0.5) * 2.f +
@@ -346,15 +352,18 @@ float sampleStaticDepthMapFast(vec3 shadow_coords, in sampler2DShadow static_dep
 #if MATERIALISE_EFFECT
 
 // https://www.shadertoy.com/view/MdcfDj
-#define M1 1597334677U     //1719413*929
-#define M2 3812015801U     //140473*2467*11
-float hash( uvec2 q )
+float hash( highp uvec2 q )
 {
-	q *= uvec2(M1, M2); 
+	const highp uint M1 = 1597334677U;     //1719413*929
+	const highp uint M2 = 3812015801U;     //140473*2467*11
+	highp uvec2 mult = uvec2(M1, M2);
+	q *= mult;
 
-	uint n = (q.x ^ q.y) * M1;
+	highp uint n = (q.x ^ q.y) * M1;
 
-	return float(n) * (1.0/float(0xffffffffU));
+	highp float nf = float(n);
+	const highp float inv_u32_max = 1.0 / 4294967295.0;
+	return float(nf * inv_u32_max);
 }
 
 // https://iquilezles.org/articles/functions/
@@ -703,20 +712,22 @@ vec2 unorm8x3_to_snorm12x2(vec3 u) {
 
 
 // From https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
-vec3 ACESFilm(vec3 x)
+// Evaluated in highp: in fp16 (mediump), x*(2.51*x+0.03) overflows to Inf for x > ~161 (e.g. bright specular
+// highlights), turning Inf/Inf into NaN (black/coloured pixels).
+vec3 ACESFilm(highp vec3 x)
 {
-	float a = 2.51f;
-	float b = 0.03f;
-	float c = 2.43f;
-	float d = 0.59f;
-	float e = 0.14f;
+	highp float a = 2.51f;
+	highp float b = 0.03f;
+	highp float c = 2.43f;
+	highp float d = 0.59f;
+	highp float e = 0.14f;
 	return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.f, 1.f);
 }
 
 
 const float PRE_TONE_MAP_SCALE_FACTOR = 2.0;
 
-vec3 toneMapToNonLinear(vec3 col3)
+vec3 toneMapToNonLinear(highp vec3 col3)
 {
 	return toNonLinear(ACESFilm(col3 * PRE_TONE_MAP_SCALE_FACTOR));
 	//return toNonLinear(col3 * 4.0); // linear tone-mapping
@@ -724,7 +735,7 @@ vec3 toneMapToNonLinear(vec3 col3)
 
 
 // See 'Calculations for recovering depth values from depth buffer' in OpenGLEngine.cpp
-float getDepthFromDepthTextureValue(float near_clip_dist_, float val)
+highp float getDepthFromDepthTextureValue(highp float near_clip_dist_, highp float val)
 {
 #if USE_REVERSE_Z
 	return near_clip_dist_ / val;
@@ -746,7 +757,13 @@ float fastApproxACos(float x)
 
 float fastApproxAtan(float y, float x)
 {
-	return fastApproxACos(x / sqrt(x*x + y*y)) * sign(y);
+	highp float hx = x;
+	highp float hy = y;
+	highp float len2 = hx*hx + hy*hy;
+	if(len2 <= 1.0e-12)
+		return 0.0;
+	// TODO: Could use hx * inversesqrt(len2) here if fastApproxACos clamps its input to [-1, 1] (inversesqrt can overshoot 1.0 by 1-2 ULP).
+	return fastApproxACos(float(hx / sqrt(len2))) * ((y >= 0.0) ? 1.0 : -1.0);
 }
 
 
@@ -761,9 +778,9 @@ const float CUMULUS_TOP_UV_PER_M = 0.35e-4f;     // See cumulusTopHeightFrac().
 
 
 // Coordinates in the fbm texture corresponding to a world-space xy position.
-vec2 cumulusCoverageCoords(vec2 pos_xy, float time)
+highp vec2 cumulusCoverageCoords(highp vec2 pos_xy, highp float time)
 {
-	vec2 p = pos_xy * CUMULUS_COVERAGE_UV_PER_M;
+	highp vec2 p = pos_xy * CUMULUS_COVERAGE_UV_PER_M;
 	p.x += time * 0.002;
 
 	return vec2(p.x + 2.3453, p.y + 1.4354);
@@ -776,7 +793,7 @@ float cumulusCoverageFromFBMVal(float fbm_val)
 }
 
 
-float cumulusCoverage(vec2 pos_xy, float time, in sampler2D fbm_tex)
+float cumulusCoverage(highp vec2 pos_xy, highp float time, in sampler2D fbm_tex)
 {
 	return cumulusCoverageFromFBMVal(fbmMix(cumulusCoverageCoords(pos_xy, time), fbm_tex));
 }
@@ -796,7 +813,7 @@ float fbmLodForSampleSpacing(float uv_per_metre, float sample_spacing_ws)
 
 // Volumetric coverage with explicit LOD.  Apply the bias before clamping so that dry regions can
 // remain empty instead of all receiving the same positive minimum coverage.
-float cumulusCoverageLod(vec2 pos_xy, float time, in sampler2D fbm_tex, float sample_spacing_ws, float coverage_bias)
+float cumulusCoverageLod(highp vec2 pos_xy, highp float time, in sampler2D fbm_tex, float sample_spacing_ws, float coverage_bias)
 {
 	float lod = fbmLodForSampleSpacing(CUMULUS_COVERAGE_UV_PER_M, sample_spacing_ws);
 
@@ -809,9 +826,9 @@ float cumulusCoverageLod(vec2 pos_xy, float time, in sampler2D fbm_tex, float sa
 // Read from a field several times lower in frequency than the coverage, so that a whole group of clouds towers
 // together and the next group along stays flat.  Without this every cloud tops out at exactly the same height,
 // and a cloud field seen from a distance reads as one flat slab rather than as clouds.
-float cumulusTopHeightFrac(vec2 pos_xy, float time, in sampler2D fbm_tex, float sample_spacing_ws)
+float cumulusTopHeightFrac(highp vec2 pos_xy, highp float time, in sampler2D fbm_tex, float sample_spacing_ws)
 {
-	vec2 p = pos_xy * CUMULUS_TOP_UV_PER_M;
+	highp vec2 p = pos_xy * CUMULUS_TOP_UV_PER_M;
 	p.x += time * 0.0007; // Drifts with the layer, at the same 20 m/s.
 
 	float lod = fbmLodForSampleSpacing(CUMULUS_TOP_UV_PER_M, sample_spacing_ws);
@@ -928,55 +945,55 @@ vec4 sampleCloudEnvMapBicubic(vec3 dir_ws, in sampler2D cloud_env_tex)
 // the top and bottom are progressively less correct.
 // layer_z is passed in rather than read from MaterialCommonUniforms because this file is prepended to every
 // fragment shader, including ones that don't include that block.
-vec3 cloudEnvMapParallaxDir(vec3 pos_ws, vec3 dir_ws, vec3 map_origin_ws, float layer_z)
+vec3 cloudEnvMapParallaxDir(highp vec3 pos_ws, vec3 dir_ws, highp vec3 map_origin_ws, highp float layer_z)
 {
-	float t = rayPlaneIntersect(pos_ws, dir_ws, layer_z);
+	highp float t = rayPlaneIntersect(pos_ws, dir_ws, layer_z);
 	if(!(t > 0.0))
 		return dir_ws; // Pointing away from the layer.
 
-	vec3 hit_pos = pos_ws + dir_ws * min(t, CLOUD_ENV_MAP_MAX_PARALLAX_DIST);
+	highp vec3 hit_pos = pos_ws + dir_ws * min(t, CLOUD_ENV_MAP_MAX_PARALLAX_DIST);
 
 	return normalize(hit_pos - map_origin_ws);
 }
 
 
 // As sampleCloudEnvMap(), but corrected for the map having been captured from a single point.  See cloudEnvMapParallaxDir().
-vec4 sampleCloudEnvMapWithParallax(vec3 pos_ws, vec3 dir_ws, vec3 map_origin_ws, float layer_z, in sampler2D cloud_env_tex)
+vec4 sampleCloudEnvMapWithParallax(highp vec3 pos_ws, vec3 dir_ws, highp vec3 map_origin_ws, highp float layer_z, in sampler2D cloud_env_tex)
 {
 	return sampleCloudEnvMap(cloudEnvMapParallaxDir(pos_ws, dir_ws, map_origin_ws, layer_z), cloud_env_tex);
 }
 
 
-float getCirrusCloudFrac(vec3 env_campos_ws, vec3 dir_ws, float time, in sampler2D fbm_tex, in sampler2D cirrus_tex)
+float getCirrusCloudFrac(highp vec3 env_campos_ws, vec3 dir_ws, highp float time, in sampler2D fbm_tex, in sampler2D cirrus_tex)
 {
 	// Get position ray hits cloud plane
-	float ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, 6000.0);
+	highp float ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, 6000.0);
 	if(ray_t <= 0.0)
 		return 0.0;
 
-	vec3 hitpos = env_campos_ws + dir_ws * ray_t;
-	vec2 p = hitpos.xy * 0.0001;
+	highp vec3 hitpos = env_campos_ws + dir_ws * ray_t;
+	highp vec2 p = hitpos.xy * 0.0001;
 	p.x += time * 0.002;
 
-	vec2 coarse_noise_coords = vec2(p.x * 0.16, p.y * 0.20);
-	float course_detail = fbmMix(vec2(coarse_noise_coords), fbm_tex);
+	highp vec2 coarse_noise_coords = vec2(p.x * 0.16, p.y * 0.20);
+	float course_detail = fbmMix(coarse_noise_coords, fbm_tex);
 
 	return max(course_detail * 0.9, 0.f) * texture(cirrus_tex, p).x * 1.5;
 }
 
 
 // return (cloud frac, cumulus_edge)
-vec2 getCloudFrac(vec3 env_campos_ws, vec3 dir_ws, float time, in sampler2D fbm_tex, in sampler2D cirrus_tex)
+vec2 getCloudFrac(highp vec3 env_campos_ws, vec3 dir_ws, highp float time, in sampler2D fbm_tex, in sampler2D cirrus_tex)
 {
 	float cirrus_cloudfrac = getCirrusCloudFrac(env_campos_ws, dir_ws, time, fbm_tex, cirrus_tex);
 
 	float cumulus_cloudfrac = 0.0;
 	float cumulus_edge = 0.0;
 	{
-		float cumulus_ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, 1000.0);
+		highp float cumulus_ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, 1000.0);
 		if(cumulus_ray_t > 0.0)
 		{
-			vec3 hitpos = env_campos_ws + dir_ws * cumulus_ray_t;
+			highp vec3 hitpos = env_campos_ws + dir_ws * cumulus_ray_t;
 
 			float cumulus_val = cumulusCoverage(hitpos.xy, time, fbm_tex);
 
@@ -993,10 +1010,10 @@ vec2 getCloudFrac(vec3 env_campos_ws, vec3 dir_ws, float time, in sampler2D fbm_
 }
 
 
-float getCumulusTransparencyFactor(vec3 pos_ws, vec3 sundir_ws, float time, in sampler2D fbm_tex)
+float getCumulusTransparencyFactor(highp vec3 pos_ws, vec3 sundir_ws, highp float time, in sampler2D fbm_tex)
 {
 	// Compute position on cumulus cloud layer
-	vec3 cum_layer_pos = pos_ws + sundir_ws * (1000.f - pos_ws.z) / sundir_ws.z;
+	highp vec3 cum_layer_pos = pos_ws + sundir_ws * (1000.f - pos_ws.z) / sundir_ws.z;
 
 	float cumulus_val = cumulusCoverage(cum_layer_pos.xy, time, fbm_tex);
 
@@ -1173,11 +1190,11 @@ const float PROBE_VOLUME_FADE_BAND = 1.0;
 // sky_fallback: blend to the global sky probe outside the volume.  False during a probe capture, where that sky
 // is unoccluded and would be fed back into the grid on every iteration, putting a floor under how dark an
 // enclosed space can get.  Fading to zero instead converges from below, which is the safer error.
-vec3 sampleProbeGridIrradiance(vec3 pos_ws, vec3 dir, vec4 grid_origin, ivec4 grid_dims, bool use_visibility, bool sky_fallback, in sampler2D probe_irradiance_tex)
+vec3 sampleProbeGridIrradiance(highp vec3 pos_ws, vec3 dir, highp vec4 grid_origin, ivec4 grid_dims, bool use_visibility, bool sky_fallback, in sampler2D probe_irradiance_tex)
 {
-	float grid_spacing = grid_origin.w;
+	highp float grid_spacing = grid_origin.w;
 
-	vec3 grid_coords = (pos_ws - grid_origin.xyz) * (1.0 / grid_spacing);
+	highp vec3 grid_coords = (pos_ws - grid_origin.xyz) * (1.0 / grid_spacing);
 
 	ivec3 max_coords = grid_dims.xyz - ivec3(1);
 
@@ -1200,7 +1217,7 @@ vec3 sampleProbeGridIrradiance(vec3 pos_ws, vec3 dir, vec4 grid_origin, ivec4 gr
 
 	// World cell of window cell (0,0,0), needed for the toroidal slot mapping.  Derived rather than passed in,
 	// since grid_origin is snapped to whole probe spacings.
-	ivec3 base_cell = ivec3(floor(grid_origin.xyz / grid_spacing + vec3(0.5)));
+	highp ivec3 base_cell = ivec3(floor(grid_origin.xyz / grid_spacing + vec3(0.5)));
 
 	vec3 irradiance_sum = vec3(0.0);
 	float weight_sum = 0.0;
@@ -1228,10 +1245,10 @@ vec3 sampleProbeGridIrradiance(vec3 pos_ws, vec3 dir, vec4 grid_origin, ivec4 gr
 
 		if(use_visibility)
 		{
-			vec3 probe_pos = grid_origin.xyz + vec3(c) * grid_spacing;
-			vec3 to_probe = probe_pos - pos_ws;
-			float dist_to_probe = length(to_probe);
-			vec3 unit_to_probe = (dist_to_probe > 0.0) ? (to_probe / dist_to_probe) : dir;
+			highp vec3 probe_pos = grid_origin.xyz + vec3(c) * grid_spacing;
+			highp vec3 to_probe = probe_pos - pos_ws;
+			highp float dist_to_probe = length(to_probe);
+			vec3 unit_to_probe = (dist_to_probe > 1.0e-6) ? (to_probe / dist_to_probe) : dir;
 
 			// Probes behind the surface see a different side of it, so fade them out.  Smooth rather than a hard
 			// cutoff, otherwise the transition shows up as a seam.

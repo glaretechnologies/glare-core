@@ -1,12 +1,12 @@
 
 in vec3 normal_cs;
 in vec3 normal_ws;
-in vec3 pos_cs;
-in vec3 pos_ws;
-in vec2 texture_coords;
+in highp vec3 pos_cs;
+in highp vec3 pos_ws;
+in highp vec2 texture_coords;
 in float imposter_rot;
 flat in vec3 imposter_col_factor;
-in vec3 cam_to_pos_ws;
+in highp vec3 cam_to_pos_ws;
 
 #if !USE_BINDLESS_TEXTURES
 uniform sampler2D diffuse_tex;
@@ -150,10 +150,9 @@ void main()
 	else
 	{
 		// Compute world-space geometric normal.
-		vec3 dp_dx = dFdx(pos_ws);
-		vec3 dp_dy = dFdy(pos_ws);
-		vec3 N_g = cross(dp_dx, dp_dy);
-		use_normal_ws = N_g;
+		highp vec3 dp_dx = dFdx(pos_ws);
+		highp vec3 dp_dy = dFdy(pos_ws);
+		use_normal_ws = cross(dp_dx, dp_dy);
 	}
 
 	// TEMP: get normals from normal map
@@ -172,17 +171,22 @@ void main()
 
 	float sun_light_cos_theta_factor = 1.0;
 
-	vec4 specular = vec4(0.0);
+	highp vec4 specular = vec4(0.0);
 	if((matdata.flags & HAVE_NORMAL_MAP_FLAG) != 0) // If grass (and so if have normal map with decent normals):
 	{
 		float final_fresnel_scale = 0.6;
 		float final_roughness = 0.4;
 
-		vec3 frag_to_cam = normalize(-cam_to_pos_ws);
-		vec3 h_ws = normalize(frag_to_cam + sundir_ws.xyz);
-		float h_cos_theta = abs(dot(h_ws, use_normal_ws));
-		vec4 dielectric_fresnel = vec4(dielectricFresnelReflForIOR1_333(h_cos_theta) * final_fresnel_scale);
-		specular = trowbridgeReitzPDF(h_cos_theta, max(1.0e-8f, alpha2ForRoughness(final_roughness))) * dielectric_fresnel;
+		highp vec3 frag_to_cam = normalize(-cam_to_pos_ws);
+		highp vec3 h_sum = frag_to_cam + sundir_ws.xyz;
+		highp float h_len2 = dot(h_sum, h_sum);
+		if(h_len2 > 1.0e-12)
+		{
+			highp vec3 h_ws = h_sum * inversesqrt(h_len2);
+			highp float h_cos_theta = abs(dot(h_ws, use_normal_ws));
+			vec4 dielectric_fresnel = vec4(dielectricFresnelReflForIOR1_333(float(h_cos_theta)) * final_fresnel_scale);
+			specular = trowbridgeReitzPDF(h_cos_theta, max(1.0e-8f, alpha2ForRoughness(final_roughness))) * dielectric_fresnel;
+		}
 
 
 		sun_light_cos_theta_factor = abs(dot(use_normal_ws, sundir_ws.xyz));
@@ -232,14 +236,14 @@ void main()
 
 	vec4 sun_light = sun_spec_rad_times_solid_angle * sun_vis_factor; // Sun spectral radiance multiplied by solid angle, see SkyModel2Generator::makeSkyEnvMap().
 
-	vec4 col =
+	highp vec4 col =
 		sky_irradiance * refl_diffuse_col * (1.0 / 3.141592653589793) +  // Diffuse substrate part of BRDF * incoming radiance from sky
 		sun_light * diffuse_col * (1.0 / 3.141592653589793) * sun_light_cos_theta_factor + //  Diffuse substrate part of BRDF * sun light
 		sun_light * specular; // sun light * specular microfacet terms
 
 #if DEPTH_FOG
 	// Blend with background/fog colour
-	float dist_ = max(0.0, -pos_cs.z); // Max with 0 avoids bright artifacts on horizon.
+	highp float dist_ = max(0.0, -pos_cs.z); // Max with 0 avoids bright artifacts on horizon.
 	vec3 transmission = exp(air_scattering_coeffs.xyz * -dist_);
 
 	col.xyz *= transmission;
