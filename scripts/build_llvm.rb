@@ -209,7 +209,16 @@ def buildLLVM(llvm_src_dir, vs_version = -1)
 		cmake_args += " -DLLVM_OPTIMIZED_TABLEGEN=ON"
 		
 		# Disable a bunch of stuff we don't need, to speed up build
-		cmake_args += " -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_BUILD_TOOLS=OFF"
+		cmake_args += " -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_BUILD_TOOLS=OFF -DLLVM_INCLUDE_UTILS=OFF"
+
+		# Turn off all LLVM tools (llvm-profdata, llvm-stress etc.) apart from llvm-config, which Winter's CMake uses on Mac and Linux to get the LLVM libs.
+		# LLVM_BUILD_TOOLS=OFF only excludes the tools from the default build target, it still generates them.
+		Dir.glob("#{$llvm_dir}/#{llvm_src_dir}/tools/*/CMakeLists.txt").each do |cmakelists_path|
+			tool_name = File.basename(File.dirname(cmakelists_path))
+			if tool_name != "llvm-config"
+				cmake_args += " -DLLVM_TOOL_#{tool_name.gsub('-', '_').upcase}_BUILD=OFF"
+			end
+		end
 		
 		# Enable exception handling, as we currently throw exceptions through LLVM code.  
 		cmake_args += " -DLLVM_ENABLE_EH=ON"
