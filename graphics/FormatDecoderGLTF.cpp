@@ -2743,17 +2743,17 @@ Reference<BatchedMesh> FormatDecoderGLTF::loadGivenJSON(JSONParser& parser, cons
 			{
 				// This seems to be used by morph targets, that we don't support currently.  Just read and convert to vec4s.
 				for(size_t i=0; i<output_accessor.count; ++i)
-					std::memcpy(&output_data[i], offset_base + byte_stride * i, sizeof(float)); // other components should already be zeroed.
+					std::memcpy(&output_data[i].x, offset_base + byte_stride * i, sizeof(float)); // other components should already be zeroed.
 			}
 			else if(num_components == 3)
 			{
 				for(size_t i=0; i<output_accessor.count; ++i)
-					std::memcpy(&output_data[i], offset_base + byte_stride * i, sizeof(float) * 3); // W component should already be zeroed.
+					std::memcpy(&output_data[i].x, offset_base + byte_stride * i, sizeof(float) * 3); // W component should already be zeroed.
 			}
 			else
 			{
 				for(size_t i=0; i<output_accessor.count; ++i)
-					std::memcpy(&output_data[i], offset_base + byte_stride * i, sizeof(float) * 4);
+					std::memcpy(&output_data[i].x, offset_base + byte_stride * i, sizeof(float) * 4);
 			}
 		}
 	}
