@@ -184,7 +184,7 @@ void main()
 		{
 			highp vec3 h_ws = h_sum * inversesqrt(h_len2);
 			highp float h_cos_theta = abs(dot(h_ws, use_normal_ws));
-			vec4 dielectric_fresnel = vec4(dielectricFresnelReflForIOR1_333(float(h_cos_theta)) * final_fresnel_scale);
+			vec4 dielectric_fresnel = vec4(dielectricFresnelReflForIOR1_333(h_cos_theta) * final_fresnel_scale);
 			specular = trowbridgeReitzPDF(h_cos_theta, max(1.0e-8f, alpha2ForRoughness(final_roughness))) * dielectric_fresnel;
 		}
 

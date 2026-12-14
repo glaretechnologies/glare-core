@@ -848,7 +848,7 @@ void main()
 			else
 			{
 				// light_type == 1: spotlight
-				float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, vec3(unit_pos_to_light));
+				float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, unit_pos_to_light);
 				dir_factor =
 					//smoothstep(0.4f, 0.9f, from_light_cos_angle) * 0.03 + // A little light outside of the main cone
 					smoothstep(light_data[light_index].cone_min_cos_angle, light_data[light_index].cone_max_cos_angle, from_light_cos_angle);
@@ -861,7 +861,7 @@ void main()
 			highp float h_len2 = dot(h_sum, h_sum);
 			highp vec3 h_ws = (h_len2 > 1.0e-12) ? (h_sum * inversesqrt(h_len2)) : unit_normal_ws;
 			highp float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
-			vec3 specular_fresnel = computeFresnelReflectance(float(h_cos_theta), refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
+			vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
 
 			highp vec3 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * specular_fresnel;
 
@@ -887,7 +887,7 @@ void main()
 
 			highp float V = smithMaskingShadowingV(unit_normal_ws, sundir_ws.xyz, frag_to_cam_ws, alpha2);
 
-			vec3 specular_fresnel = computeFresnelReflectance(float(h_cos_theta), refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
+			vec3 specular_fresnel = computeFresnelReflectance(h_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
 
 			specular = (V * trowbridgeReitzPDF(h_cos_theta, alpha2) * shadow_factor) * specular_fresnel;
 		}
@@ -1005,7 +1005,7 @@ void main()
 
 		if(d2 > 1.0e-6)
 		{
-			float bl = float(max(0.0, dot(unit_normal_ws, pos_to_blob_centre) * inversesqrt(d2)) * min(1.0, r2 / d2));
+			float bl = max(0.0, dot(unit_normal_ws, pos_to_blob_centre) * inversesqrt(d2)) * min(1.0, r2 / d2);
 
 			float vis = 1.0 - bl * 0.7f;
 			sky_irradiance *= vis;
@@ -1171,7 +1171,7 @@ void main()
 			highp float map_f = final_roughness * 6.9999;
 			int map_lower = int(map_f);
 			int map_higher = map_lower + 1;
-			float map_t = float(map_f) - float(map_lower);
+			float map_t = map_f - float(map_lower);
 
 			float refl_theta = fastApproxACos(reflected_dir_ws.z);
 			float refl_phi = fastApproxAtan(reflected_dir_ws.y, reflected_dir_ws.x) - env_phi; // env_phi term is to rotate reflection so it aligns with env rotation.

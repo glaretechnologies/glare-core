@@ -157,7 +157,7 @@ void main()
 
 	highp vec4 col;
 #if !ORDER_INDEPENDENT_TRANSPARENCY
-	float alpha;
+	highp float alpha; // highp: sun specular can exceed the fp16 max (65504).
 #endif
 	if((MAT_UNIFORM.flags & IS_HOLOGRAM_FLAG) != 0)
 	{
@@ -219,7 +219,7 @@ void main()
 				else
 				{
 					// light_type == 1: spotlight
-					float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, vec3(unit_pos_to_light));
+					float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, unit_pos_to_light);
 					dir_factor =
 						//smoothstep(0.4f, 0.9f, from_light_cos_angle) * 0.03 + // A little light outside of the main cone
 						smoothstep(light_data[light_index].cone_min_cos_angle, light_data[light_index].cone_max_cos_angle, from_light_cos_angle);
@@ -232,7 +232,7 @@ void main()
 				highp float h_len2 = dot(h_sum, h_sum);
 				highp vec3 h_ws = (h_len2 > 1.0e-12) ? (h_sum * inversesqrt(h_len2)) : unit_normal_ws;
 				highp float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
-				vec4 specular_fresnel = vec4(dielectricFresnelReflForIOR2(float(h_cos_theta)));
+				vec4 specular_fresnel = vec4(dielectricFresnelReflForIOR2(h_cos_theta));
 
 				highp vec4 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * fresnel_scale * specular_fresnel;
 
@@ -255,7 +255,7 @@ void main()
 			highp float sun_V = smithMaskingShadowingV(unit_normal_cs, sundir_cs.xyz, frag_to_cam, alpha2);
 
 			sun_specular = trowbridgeReitzPDF(sunrefl_h_cos_theta, alpha2) * sun_V *
-				fresnel_scale * dielectricFresnelReflForIOR2(float(sunrefl_h_cos_theta)); // NOTE: using an unrealistically high IOR for now to make glass reflections more visible.
+				fresnel_scale * dielectricFresnelReflForIOR2(sunrefl_h_cos_theta); // NOTE: using an unrealistically high IOR for now to make glass reflections more visible.
 		}
 
 		// Reflect cam-to-fragment vector in ws normal
@@ -314,7 +314,7 @@ void main()
 #else
 		col += transmission_col * 0.5 * sun_and_sky_av_spec_rad;
 
-		alpha = float(spec_refl_fresnel + sun_specular * sun_vis_factor);
+		alpha = spec_refl_fresnel + sun_specular * sun_vis_factor;
 		col.xyz *= alpha; // To apply an alpha factor to the source colour if desired, we can just multiply by alpha in the fragment shader.
 #endif
 	}

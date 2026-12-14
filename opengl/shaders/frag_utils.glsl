@@ -363,7 +363,7 @@ float hash( highp uvec2 q )
 
 	highp float nf = float(n);
 	const highp float inv_u32_max = 1.0 / 4294967295.0;
-	return float(nf * inv_u32_max);
+	return nf * inv_u32_max;
 }
 
 // https://iquilezles.org/articles/functions/
@@ -378,14 +378,15 @@ float cubicPulse( float c, float w, float x )
 // https://www.shadertoy.com/view/cscSW8
 #define SQRT_3 1.7320508
 
-vec2 closestHexCentre(vec2 p)
+// highp since p is typically a scaled world-space position.
+highp vec2 closestHexCentre(highp vec2 p)
 {
-	vec2 grid_p = vec2(p.x, p.y * (1.0 / SQRT_3));
+	highp vec2 grid_p = vec2(p.x, p.y * (1.0 / SQRT_3));
 
 	// Alternating rows of hexagon centres form their own rectanglular lattices.
 	// Find closest hexagon centre on each lattice.
-	vec2 p_1 = (floor((grid_p + vec2(1,1)) * 0.5) * 2.0            ) * vec2(1, SQRT_3);
-	vec2 p_2 = (floor( grid_p              * 0.5) * 2.0 + vec2(1,1)) * vec2(1, SQRT_3);
+	highp vec2 p_1 = (floor((grid_p + vec2(1,1)) * 0.5) * 2.0            ) * vec2(1, SQRT_3);
+	highp vec2 p_2 = (floor( grid_p              * 0.5) * 2.0 + vec2(1,1)) * vec2(1, SQRT_3);
 
 	// Now return the closest centre from the two lattices.
 	float d_1 = length2(p - p_1);
@@ -763,7 +764,7 @@ float fastApproxAtan(float y, float x)
 	if(len2 <= 1.0e-12)
 		return 0.0;
 	// TODO: Could use hx * inversesqrt(len2) here if fastApproxACos clamps its input to [-1, 1] (inversesqrt can overshoot 1.0 by 1-2 ULP).
-	return fastApproxACos(float(hx / sqrt(len2))) * ((y >= 0.0) ? 1.0 : -1.0);
+	return fastApproxACos(hx / sqrt(len2)) * ((y >= 0.0) ? 1.0 : -1.0);
 }
 
 

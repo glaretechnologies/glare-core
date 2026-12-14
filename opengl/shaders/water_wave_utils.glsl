@@ -90,7 +90,7 @@ float waterWaveHash(highp uvec2 q)
 
 	highp float nf = float(n);
 	const highp float inv_u32_max = 1.0 / 4294967295.0;
-	return float(nf * inv_u32_max);
+	return nf * inv_u32_max;
 }
 
 
