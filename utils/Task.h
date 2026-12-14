@@ -10,7 +10,6 @@ Copyright Glare Technologies Limited 2024 -
 #include "Reference.h"
 #include "Mutex.h"
 #include "Condition.h"
-#include <stdlib.h>
 #include <vector>
 
 

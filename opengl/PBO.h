@@ -9,7 +9,6 @@ Copyright Glare Technologies Limited 2025 -
 #include "BasicOpenGLTypes.h"
 #include "../utils/ThreadSafeRefCounted.h"
 #include "../utils/Reference.h"
-#include <stddef.h> // for size_t
 
 
 /*=====================================================================

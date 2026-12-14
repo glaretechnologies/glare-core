@@ -8,7 +8,6 @@ Copyright Glare Technologies Limited 2012 -
 
 #include "Reference.h"
 #include <cassert>
-#include <stdlib.h> // for NULL
 
 
 /*=====================================================================

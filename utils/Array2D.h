@@ -8,7 +8,6 @@ Copyright Glare Technologies Limited 2017 -
 
 #include "AllocatorVector.h"
 #include <assert.h>
-#include <stdlib.h> // for NULL
 
 
 template <class Field>

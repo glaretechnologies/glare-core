@@ -6,6 +6,9 @@ Copyright Glare Technologies Limited 2021 -
 #pragma once
 
 
+#include <stddef.h> // For size_t
+
+
 #if defined(_WIN32)
 #define GLARE_STRONG_INLINE __forceinline
 #else

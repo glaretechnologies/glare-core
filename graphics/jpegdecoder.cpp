@@ -22,7 +22,6 @@ Copyright Glare Technologies Limited 2024 -
 #include <lcms2.h>
 #endif
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 #include <functional>

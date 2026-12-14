@@ -6,7 +6,6 @@ Copyright Glare Technologies Limited 2019 -
 #pragma once
 
 
-#include <stddef.h>
 #include "Colour4f.h"
 #include "../utils/Array2D.h"
 #include "../utils/TaskManager.h"

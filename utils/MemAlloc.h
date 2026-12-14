@@ -7,7 +7,6 @@ Copyright Glare Technologies Limited 2025 -
 
 
 #include "Platform.h"
-#include <stddef.h> // For size_t
 
 
 #if GLARE_PLATFORM_IS_64_BIT == 1

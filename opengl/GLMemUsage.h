@@ -6,7 +6,7 @@ Copyright Glare Technologies Limited 2022 -
 #pragma once
 
 
-#include <stdlib.h>
+#include "../utils/Platform.h"
 
 
 struct GLMemUsage

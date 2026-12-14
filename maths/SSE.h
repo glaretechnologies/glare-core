@@ -33,7 +33,6 @@ Copyright Glare Technologies Limited 2023 -
 
 #include <assert.h>
 #ifndef _MSC_VER
-#include <stdlib.h>
 #include <inttypes.h>
 #endif
 

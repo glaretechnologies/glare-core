@@ -7,7 +7,6 @@ Copyright Glare Technologies Limited 2021 -
 
 
 #include "../utils/StringUtils.h"
-#include <stdlib.h>//for NULL
 #include "bitmap.h"
 #include <fstream>
 #include "../maths/mathstypes.h"

@@ -9,7 +9,6 @@ Copyright Glare Technologies Limited 2021 -
 #include "../utils/Lock.h"
 #include "../utils/Mutex.h"
 #include <iostream>
-#include <stdlib.h>
 
 
 // Use a mutex for conPrint etc.. to avoid intermingling of messages from multiple threads.

@@ -16,8 +16,8 @@ Copyright Glare Technologies Limited 2023 -
 #endif
 #include <winsock2.h>
 #endif
-#include <stddef.h> // for size_t
 
+#include "../utils/Platform.h"
 #include "../utils/ThreadSafeRefCounted.h"
 class IPAddress;
 class Packet;
