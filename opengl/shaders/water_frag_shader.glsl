@@ -1,12 +1,12 @@
 
 in vec3 normal_ws;
-in vec3 pos_cs;
+in highp vec3 pos_cs;
 #if GENERATE_PLANAR_UVS
-in vec3 pos_os;
+in highp vec3 pos_os;
 #endif
-in vec3 pos_ws;
+in highp vec3 pos_ws;
 //in vec2 texture_coords;
-in vec3 cam_to_pos_ws;
+in highp vec3 cam_to_pos_ws;
 
 
 // March the clouds along each reflected ray, instead of looking them up in the directional cloud map?  More
@@ -33,7 +33,7 @@ uniform sampler2D aurora_tex;
 
 uniform sampler2D main_colour_texture; // source texture
 uniform sampler2D main_normal_texture;
-uniform sampler2D main_depth_texture;
+uniform highp sampler2D main_depth_texture;
 
 uniform sampler2DShadow dynamic_depth_tex;
 uniform sampler2DShadow static_depth_tex;
@@ -160,22 +160,22 @@ layout(location = 1) out vec3 normal_out;
 
 
 // See 'Calculations for recovering depth values from depth buffer' in OpenGLEngine.cpp
-float getDepthFromDepthTextureOrthographic(float px, float py)
+highp float getDepthFromDepthTextureOrthographic(float px, float py)
 {
 	// Use textureLod: main_depth_texture has no mipmaps, so this samples exactly what texture() would, but without
 	// emitting a gradient instruction.  This is called from inside the ray-marching loops below, and a gradient
 	// instruction in a loop whose trip count varies over the quad has undefined derivatives (D3D warning X3595).
-	float z_01 = textureLod(main_depth_texture, vec2(px, py), /*lod=*/0.0).x;
+	highp float z_01 = textureLod(main_depth_texture, vec2(px, py), /*lod=*/0.0).x;
 
-	float n = near_clip_dist;
-	float f = far_clip_dist;
+	highp float n = near_clip_dist;
+	highp float f = far_clip_dist;
 	return (0.5 - z_01)*(f-n) + 0.5*(f+n);
 
 	// TODO: Handle non-USE_REVERSE_Z case
 }
 
 
-float getDepthFromDepthTexture(float px, float py)
+highp float getDepthFromDepthTexture(float px, float py)
 {
 	// See comment in getDepthFromDepthTextureOrthographic() above for why textureLod is used here.
 	return getDepthFromDepthTextureValue(near_clip_dist, textureLod(main_depth_texture, vec2(px, py), /*lod=*/0.0).x);
@@ -286,7 +286,9 @@ vec3 colourForUnderwaterPoint(vec3 refracted_hitpos_ws, float refracted_px, floa
 // Note that this is also exactly Beckmann NDF importance sampling, since the Beckmann slope distribution is Gaussian.
 vec3 perturbNormalBySlope(vec3 normal_ws, float slope_var, float u1, float u2)
 {
-	float r = sqrt(max(0.0, -2.0 * slope_var * log(max(u1, 1.0e-7))));
+	highp float h_slope_var = slope_var;
+	highp float h_u1 = u1;
+	highp float r = sqrt(max(0.0, -2.0 * h_slope_var * log(max(h_u1, 1.0e-7))));
 	float theta = u2 * (2.0 * PI);
 
 	normal_ws.x -= r * cos(theta);
@@ -315,13 +317,14 @@ vec3 envReflectedRadiance(vec3 reflected_dir_ws, float roughness)
 	vec3 spec_refl_light = spec_refl_light_lower * (1.0 - map_t) + spec_refl_light_higher * map_t; // spectral radiance * 1.0e-9
 
 	//-------------- sun ---------------------
-	float d = dot(sundir_ws.xyz, reflected_dir_ws);
+	highp float d = dot(sundir_ws.xyz, reflected_dir_ws);
 
-	float sunscale = 0.15;
-	const float sun_solid_angle = 0.00006780608; // See SkyModel2Generator::makeSkyEnvMap();
-	vec3 suncol = sun_spec_rad_times_solid_angle.xyz * (1.0 / sun_solid_angle) * sunscale;
+	highp float sunscale = 0.15;
+	const highp float sun_solid_angle = 0.00006780608; // See SkyModel2Generator::makeSkyEnvMap();
+	highp vec3 suncol = sun_spec_rad_times_solid_angle.xyz * (1.0 / sun_solid_angle) * sunscale;
 
-	spec_refl_light = mix(spec_refl_light, suncol, smoothstep(0.99997, 0.9999892083461507, d));
+	highp float sun_disc = smoothstep(0.99997, 0.9999892083461507, d);
+	spec_refl_light = mix(spec_refl_light, suncol, sun_disc);
 
 	//-------------- clouds ---------------------
 	// NOTE: the clouds are evaluated per sample, not once for the pixel centre direction.  getCloudFrac() intersects
@@ -647,13 +650,13 @@ void main()
 	// dFdx one, so using dFdx alone (as `deriv` above does) drastically underestimates the footprint exactly where the
 	// worst aliasing is.  Taking the max over-blurs across the view direction, since the true footprint is very
 	// anisotropic at grazing angles, but is conservative.
-	vec2 dpos_dx = dFdx(pos_ws.xy);
-	vec2 dpos_dy = dFdy(pos_ws.xy);
-	float footprint_w = max(length(dpos_dx), length(dpos_dy));
+	highp vec2 dpos_dx = dFdx(pos_ws.xy);
+	highp vec2 dpos_dy = dFdy(pos_ws.xy);
+	highp float footprint_w = max(length(dpos_dx), length(dpos_dy));
 
 	// A wave component of wavenumber k has wavelength 2pi/k, and this pixel can only resolve it if that wavelength is
 	// more than about twice the footprint width, e.g. if k < pi / footprint_w.
-	float k_nyquist = PI / max(footprint_w, 1.0e-5);
+	highp float k_nyquist = PI / max(footprint_w, 1.0e-5);
 
 	// The water mesh isn't displaced, so sum everything this pixel can resolve.
 	float k_geom = 0.0;
@@ -705,7 +708,7 @@ void main()
 	// than a moire pattern banding across the water.
 	float water_sample_seed = texture(blue_noise_tex, gl_FragCoord.xy * (1.0 / 64.0)).x;
 
-	vec3 unit_cam_to_pos_ws = normalize(cam_to_pos_ws);
+	highp vec3 unit_cam_to_pos_ws = normalize(cam_to_pos_ws);
 
 	//ivec2 tex_res = textureSize(main_colour_texture, 0);
 	//float width_over_height = float(tex_res.x) / float(tex_res.y);
@@ -1145,7 +1148,7 @@ void main()
 
 #if DEPTH_FOG
 		// Blend with background/fog colour
-		float dist_ = max(0.0, -pos_cs.z); // Max with 0 avoids bright artifacts on horizon.
+		highp float dist_ = max(0.0, -pos_cs.z); // Max with 0 avoids bright artifacts on horizon.
 		vec3 transmission = exp(air_scattering_coeffs.xyz * -dist_);
 
 		col.xyz *= transmission;

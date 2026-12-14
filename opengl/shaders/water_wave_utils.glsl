@@ -79,13 +79,18 @@ float waterTotalSlopeVar(float short_wave_scale)
 
 
 // https://www.shadertoy.com/view/MdcfDj
-float waterWaveHash(uvec2 q)
+float waterWaveHash(highp uvec2 q)
 {
-	q *= uvec2(1597334677u /* 1719413*929 */, 3812015801u /* 140473*2467*11 */);
+	const highp uint k1 = 1597334677u; /* 1719413*929 */
+	const highp uint k2 = 3812015801u; /* 140473*2467*11 */
+	highp uvec2 mult = uvec2(k1, k2);
+	q *= mult;
 
-	uint n = (q.x ^ q.y) * 1597334677u;
+	highp uint n = (q.x ^ q.y) * k1;
 
-	return float(n) * (1.0 / float(0xffffffffu));
+	highp float nf = float(n);
+	const highp float inv_u32_max = 1.0 / 4294967295.0;
+	return float(nf * inv_u32_max);
 }
 
 
@@ -96,10 +101,10 @@ float waterWaveHash(uvec2 q)
 // chunks at different LOD levels agree on it along their shared edge, so they agree on the displacement there
 // and meet without a crack, and no skirt geometry is needed.  It also means the vertex and fragment shaders
 // agree on where the spectrum is split without anything being passed between them.
-float waterGeomCutoffK(vec3 pos_ws, vec3 cam_pos_ws)
+float waterGeomCutoffK(highp vec3 pos_ws, highp vec3 cam_pos_ws)
 {
-	float d = distance(pos_ws, cam_pos_ws);
-	float quad_w = max(d * WATER_QUAD_W_SCREENSPACE_TARGET, 1.0e-3); // Vertex spacing of the chunk covering pos_ws.
+	highp float d = distance(pos_ws, cam_pos_ws);
+	highp float quad_w = max(d * WATER_QUAD_W_SCREENSPACE_TARGET, 1.0e-3); // Vertex spacing of the chunk covering pos_ws.
 	return min(WATER_PI / quad_w, WATER_MAX_GEOM_K);
 }
 
@@ -129,7 +134,7 @@ float waterWaveWindow(float k_mag, float k_cutoff)
 // sitting in the geometry is just as accounted for as one summed here.
 //
 // NOTE: contains no derivative operations, so is safe to call from non-uniform control flow.
-float waterWaveSum(vec2 pos_xy, float wave_time, float k_lowpass, float k_highpass, float short_wave_scale, out vec2 slope_out, out float slope_var_out)
+float waterWaveSum(highp vec2 pos_xy, highp float wave_time, highp float k_lowpass, float k_highpass, float short_wave_scale, out vec2 slope_out, out float slope_var_out)
 {
 	float displacement = 0.0;
 	vec2 slope = vec2(0.0);
@@ -171,8 +176,8 @@ float waterWaveSum(vec2 pos_xy, float wave_time, float k_lowpass, float k_highpa
 		// Take out the part of the component the geometry is already carrying.
 		float window = low_window * ((k_highpass > 0.0) ? (1.0 - waterWaveWindow(k_mag, k_highpass)) : 1.0);
 
-		float omega = sqrt(9.8 * k_mag); // Deep water dispersion relation.
-		float phase = dot(k, pos_xy) - omega * wave_time;
+		highp float omega = sqrt(9.8 * k_mag); // Deep water dispersion relation.
+		highp float phase = dot(k, pos_xy) - omega * wave_time;
 
 		displacement += (a * window) * sin(phase);
 		slope        += (a * window) * k * cos(phase);
