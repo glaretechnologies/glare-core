@@ -352,7 +352,7 @@ void TaskManager::removeQueuedTasks()
 
 		if(task->task_group)
 		{
-			Lock lock(task->task_group->num_unfinished_group_tasks_mutex);
+			Lock lock2(task->task_group->num_unfinished_group_tasks_mutex);
 			task->task_group->num_unfinished_group_tasks--;
 			if(task->task_group->num_unfinished_group_tasks == 0)
 				task->task_group->num_unfinished_group_tasks_cond.notify();
