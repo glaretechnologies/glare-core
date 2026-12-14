@@ -29,6 +29,8 @@ namespace glare
 class FastPoolAllocator : public ThreadSafeRefCounted
 {
 public:
+	// ob_alloc_size is the size of the objects to be allocated from the pool, in bytes.
+	// block_capacity is the max num objects per block.
 	// alignment must be a power of 2.
 	// block_capacity must be a power of 2.
 	FastPoolAllocator(size_t ob_alloc_size, size_t alignment, size_t block_capacity);
