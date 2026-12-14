@@ -1,13 +1,13 @@
 
-in vec3 normal_cs;
-in vec3 normal_ws;
-in vec3 pos_cs;
+in highp vec3 normal_cs;
+in highp vec3 normal_ws;
+in highp vec3 pos_cs;
 #if GENERATE_PLANAR_UVS
-in vec3 pos_os;
+in highp vec3 pos_os;
 #endif
-in vec3 pos_ws;
-in vec2 texture_coords;
-in vec3 cam_to_pos_ws;
+in highp vec3 pos_ws;
+in highp vec2 texture_coords;
+in highp vec3 cam_to_pos_ws;
 flat in ivec4 light_indices_0;
 flat in ivec4 light_indices_1;
 
@@ -90,9 +90,9 @@ layout(location = 0) out vec4 colour_out;
 
 void main()
 {
-	vec3 use_normal_cs;
-	vec3 use_normal_ws;
-	vec2 use_texture_coords = texture_coords;
+	highp vec3 use_normal_cs;
+	highp vec3 use_normal_ws;
+	highp vec2 use_texture_coords = texture_coords;
 	if((MAT_UNIFORM.flags & HAVE_SHADING_NORMALS_FLAG) != 0)
 	{
 		use_normal_cs = normal_cs;
@@ -100,16 +100,16 @@ void main()
 	}
 	else
 	{
-		vec3 dp_dx = dFdx(pos_cs);
-		vec3 dp_dy = dFdy(pos_cs); 
-		vec3 N_g = normalize(cross(dp_dx, dp_dy)); 
+		highp vec3 dp_dx = dFdx(pos_cs);
+		highp vec3 dp_dy = dFdy(pos_cs); 
+		highp vec3 N_g = normalize(cross(dp_dx, dp_dy)); 
 		use_normal_cs = N_g;
 
 #if GENERATE_PLANAR_UVS
 		// For voxels: Compute texture coords based on object-space geometric normal.
 		dp_dx = dFdx(pos_os);
 		dp_dy = dFdy(pos_os);
-		vec3 N_g_os = cross(dp_dx, dp_dy);
+		highp vec3 N_g_os = cross(dp_dx, dp_dy);
 
 		if(abs(N_g_os.x) > abs(N_g_os.y) && abs(N_g_os.x) > abs(N_g_os.z))
 		{
@@ -140,7 +140,7 @@ void main()
 		use_normal_ws = N_g;
 	}
 
-	vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
+	highp vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
 
 	vec3 emission_col = vec3(MAT_UNIFORM.emission_colour_r, MAT_UNIFORM.emission_colour_g, MAT_UNIFORM.emission_colour_b);
 	if((MAT_UNIFORM.flags & HAVE_EMISSION_TEX_FLAG) != 0)
@@ -155,7 +155,7 @@ void main()
 #endif
 	}
 
-	vec4 col;
+	highp vec4 col;
 #if !ORDER_INDEPENDENT_TRANSPARENCY
 	float alpha;
 #endif
@@ -170,21 +170,21 @@ void main()
 	}
 	else
 	{
-		vec3 unit_normal_cs = normalize(use_normal_cs);
+		highp vec3 unit_normal_cs = normalize(use_normal_cs);
 
-		vec3 frag_to_cam = normalize(-pos_cs);
+		highp vec3 frag_to_cam = normalize(-pos_cs);
 
-		vec3 unit_normal_ws = normalize(use_normal_ws);
+		highp vec3 unit_normal_ws = normalize(use_normal_ws);
 		if(dot(unit_normal_ws, cam_to_pos_ws) > 0.0)
 		{
 			unit_normal_ws = -unit_normal_ws;
 			unit_normal_cs = -unit_normal_cs;
 		}
 
-		vec3 unit_cam_to_pos_ws = normalize(cam_to_pos_ws);
+		highp vec3 unit_cam_to_pos_ws = normalize(cam_to_pos_ws);
 
 		const float roughness = 0.15;
-		float alpha2 = alpha2ForRoughness(roughness);
+		highp float alpha2 = alpha2ForRoughness(roughness);
 		const float fresnel_scale = 1.0;
 
 		//----------------------- Direct lighting from interior lights ----------------------------
@@ -199,7 +199,7 @@ void main()
 		indices[6] = light_indices_1.z;
 		indices[7] = light_indices_1.w;
 
-		vec4 local_light_radiance = vec4(0.f);
+		highp vec4 local_light_radiance = vec4(0.f);
 		for(int i=0; i<8; ++i)
 		{
 			int light_index = indices[i];
@@ -207,9 +207,9 @@ void main()
 			{
 				vec3 light_emitted_radiance = light_data[light_index].col.xyz;
 
-				vec3 pos_to_light = light_data[light_index].pos.xyz - pos_ws;
-				float pos_to_light_len2 = dot(pos_to_light, pos_to_light);
-				vec3 unit_pos_to_light = pos_to_light * inversesqrt(pos_to_light_len2);
+				highp vec3 pos_to_light = light_data[light_index].pos.xyz - pos_ws;
+				highp float pos_to_light_len2 = dot(pos_to_light, pos_to_light);
+				highp vec3 unit_pos_to_light = pos_to_light * inversesqrt(pos_to_light_len2);
 
 				float dir_factor;
 				if(light_data[light_index].light_type == 0) // Point light:
@@ -219,7 +219,7 @@ void main()
 				else
 				{
 					// light_type == 1: spotlight
-					float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, unit_pos_to_light);
+					float from_light_cos_angle = -dot(light_data[light_index].dir.xyz, vec3(unit_pos_to_light));
 					dir_factor =
 						//smoothstep(0.4f, 0.9f, from_light_cos_angle) * 0.03 + // A little light outside of the main cone
 						smoothstep(light_data[light_index].cone_min_cos_angle, light_data[light_index].cone_max_cos_angle, from_light_cos_angle);
@@ -228,28 +228,35 @@ void main()
 				float cos_theta_term = max(0.f, dot(unit_normal_ws, unit_pos_to_light));
 
 				// Compute specular bsdf
-				vec3 h_ws = normalize(unit_pos_to_light - unit_cam_to_pos_ws);
-				float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
-				vec4 specular_fresnel = vec4(dielectricFresnelReflForIOR2(h_cos_theta));
+				highp vec3 h_sum = unit_pos_to_light - unit_cam_to_pos_ws;
+				highp float h_len2 = dot(h_sum, h_sum);
+				highp vec3 h_ws = (h_len2 > 1.0e-12) ? (h_sum * inversesqrt(h_len2)) : unit_normal_ws;
+				highp float h_cos_theta = abs(dot(h_ws, unit_normal_ws));
+				vec4 specular_fresnel = vec4(dielectricFresnelReflForIOR2(float(h_cos_theta)));
 
-				vec4 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * fresnel_scale * specular_fresnel;
+				highp vec4 specular = trowbridgeReitzPDF(h_cos_theta, alpha2) * fresnel_scale * specular_fresnel;
 
-				vec3 bsdf = specular.xyz;
-				vec3 reflected_radiance = bsdf * cos_theta_term * light_emitted_radiance * dir_factor / pos_to_light_len2;
+				highp vec3 bsdf = specular.xyz;
+				highp vec3 reflected_radiance = bsdf * (cos_theta_term * dir_factor / pos_to_light_len2) * light_emitted_radiance;
 
 				local_light_radiance.xyz += reflected_radiance;
 			}
 		}
 
 
-		vec3 sunrefl_h = normalize(frag_to_cam + sundir_cs.xyz);
-		float sunrefl_h_cos_theta = abs(dot(sunrefl_h, unit_normal_cs));
+		highp vec3 sunrefl_h_sum = frag_to_cam + sundir_cs.xyz;
+		highp float sunrefl_h_len2 = dot(sunrefl_h_sum, sunrefl_h_sum);
+		highp float sun_specular = 0.0;
+		if(sunrefl_h_len2 > 1.0e-12)
+		{
+			highp vec3 sunrefl_h = sunrefl_h_sum * inversesqrt(sunrefl_h_len2);
+			highp float sunrefl_h_cos_theta = abs(dot(sunrefl_h, unit_normal_cs));
 
-		
-		float sun_V = smithMaskingShadowingV(unit_normal_cs, sundir_cs.xyz, frag_to_cam, alpha2);
-		
-		float sun_specular = trowbridgeReitzPDF(sunrefl_h_cos_theta, alpha2) * sun_V *
-			fresnel_scale * dielectricFresnelReflForIOR2(sunrefl_h_cos_theta); // NOTE: using an unrealistically high IOR for now to make glass reflections more visible.
+			highp float sun_V = smithMaskingShadowingV(unit_normal_cs, sundir_cs.xyz, frag_to_cam, alpha2);
+
+			sun_specular = trowbridgeReitzPDF(sunrefl_h_cos_theta, alpha2) * sun_V *
+				fresnel_scale * dielectricFresnelReflForIOR2(float(sunrefl_h_cos_theta)); // NOTE: using an unrealistically high IOR for now to make glass reflections more visible.
+		}
 
 		// Reflect cam-to-fragment vector in ws normal
 		vec3 reflected_dir_ws = unit_cam_to_pos_ws - unit_normal_ws * (2.0 * dot(unit_normal_ws, unit_cam_to_pos_ws));
@@ -307,7 +314,7 @@ void main()
 #else
 		col += transmission_col * 0.5 * sun_and_sky_av_spec_rad;
 
-		alpha = spec_refl_fresnel + sun_specular * sun_vis_factor;
+		alpha = float(spec_refl_fresnel + sun_specular * sun_vis_factor);
 		col.xyz *= alpha; // To apply an alpha factor to the source colour if desired, we can just multiply by alpha in the fragment shader.
 #endif
 	}
