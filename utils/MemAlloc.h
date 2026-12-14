@@ -53,6 +53,11 @@ void* alignedMalloc(size_t size, size_t alignment); // throws std::bad_alloc on 
 void alignedFree(void* mem);
 
 
+// Returns true if the process heap is the Windows segment heap (enabled with <heapType>SegmentHeap</heapType> in the exe manifest).
+// Returns false if it is the NT heap, and on non-Windows platforms.
+bool isSegmentHeap();
+
+
 // Allocate memory with 16-byte alignment, suitable for SSE vectors.
 // Memory allocated with this function *must* be freed with alignedSSEFree.
 inline void* alignedSSEMalloc(size_t size)

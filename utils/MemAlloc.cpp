@@ -10,6 +10,7 @@ Copyright Glare Technologies Limited 2025 -
 #include "ConPrint.h"
 #include "StringUtils.h"
 #include "AtomicInt.h"
+#include "IncludeWindows.h"
 //#include <tracy/Tracy.hpp>
 #include <new>
 #include <stdlib.h>
@@ -225,6 +226,20 @@ void alignedFree(void* addr)
 	free(original_addr);
 
 #endif // end if !TRACE_ALLOCATIONS
+}
+
+
+bool isSegmentHeap()
+{
+#if defined(_WIN32)
+	// There is no API for querying the heap type.  Both the segment heap and NT heap structures have a signature at offset 0x10:
+	// 0xDDEEDDEE for the segment heap, 0xFFEEFFEE for the NT heap.
+	// The CRT malloc allocates from the process heap, so this applies to malloc and new as well.
+	const uint32 heap_signature = *(const uint32*)((const uint8*)GetProcessHeap() + 0x10);
+	return heap_signature == 0xDDEEDDEE;
+#else
+	return false;
+#endif
 }
 
 
