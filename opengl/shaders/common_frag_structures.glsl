@@ -40,6 +40,11 @@ layout (std140) uniform MaterialCommonUniforms
 	// Basis of the plane normal to the sun direction that the underwater caustics are projected onto.
 	vec4 caustic_right_ws;
 	vec4 caustic_up_ws;
+
+	// Water absorption, scattering and extinction coefficients, per metre, at ~650/550/450 nm.  Computed per frame from the scene's water turbidity, see setWaterUniforms() in OpenGLEngine.cpp.
+	vec4 water_sigma_a;
+	vec4 water_sigma_s;
+	vec4 water_sigma_t; // w = distance through the water past which the scene behind is attenuated to nothing.
 };
 
 #define HAVE_MATERIAL_COMMON_UNIFORMS 1 // Some shaders include frag_utils.glsl without this file.  frag_utils.glsl tests this before using the uniforms above.

@@ -1219,7 +1219,7 @@ void main()
 
 	//------------------------------- Light reaching underwater surfaces ---------------------------
 	// Light reaching a surface below the water has come down through it.  The unscattered sun beam is attenuated by
-	// WATER_SIGMA_T, and carries the caustic pattern.  Scattering by particles in water is strongly forward-peaked, so the
+	// water_sigma_t, and carries the caustic pattern.  Scattering by particles in water is strongly forward-peaked, so the
 	// light scattered out of the beam mostly carries on downwards, as a smooth glow: the downwelling light as a whole only
 	// loses its absorbed and backscattered parts, giving the diffuse attenuation coefficient Kd ~= (a + b_b) / mu, where
 	// the backscattered fraction b_b / b ~= 0.02 (Petzold).
@@ -1239,9 +1239,9 @@ void main()
 		float refracted_sun_cos = sqrt(1.0 - (1.0 - square(sun_cos)) * (1.0 / square(WATER_IOR)));
 		float sun_path_len = surface_depth / refracted_sun_cos;
 
-		vec3 water_kd_coeff = WATER_SIGMA_A + WATER_SIGMA_S * 0.02; // Kd * mu
+		vec3 water_kd_coeff = water_sigma_a.xyz + water_sigma_s.xyz * 0.02; // Kd * mu
 		vec3 sun_total_trans  = exp(water_kd_coeff * -sun_path_len); // Unscattered plus forward-scattered sunlight.
-		vec3 sun_direct_trans = exp(WATER_SIGMA_T * -sun_path_len);  // Unscattered sunlight only.
+		vec3 sun_direct_trans = exp(water_sigma_t.xyz * -sun_path_len);  // Unscattered sunlight only.
 
 		vec3 caustic = vec3(1.0); // Unscattered sun irradiance relative to its average over the caustic pattern.
 #if UNDERWATER_CAUSTICS
@@ -1400,7 +1400,7 @@ void main()
 		vec3 inscattering = waterInscatteredRadiance(/*start_depth=*/water_level_z - mat_common_campos_ws.z, unit_cam_to_pos_ws, cam_to_pos_dist,
 			sundir_ws.xyz, sun_spec_rad_times_solid_angle.xyz, sky_av_spec_rad.xyz, /*sun_vis=*/1.0);
 
-		col = col * exp(WATER_SIGMA_T * -cam_to_pos_dist) + inscattering;
+		col = col * exp(water_sigma_t.xyz * -cam_to_pos_dist) + inscattering;
 	}
 #endif // UNDERWATER_CAUSTICS
 	//------------------------------- End apply underwater effects ---------------------------

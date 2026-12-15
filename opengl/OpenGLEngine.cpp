@@ -381,6 +381,7 @@ OpenGLScene::OpenGLScene(OpenGLEngine& engine)
 	bloom_strength = 0;
 	wind_strength = 1.f;
 	water_level_z = 0.f;
+	water_turbidity = 0.2f;
 	dof_blur_strength = 0.f;
 	dof_blur_focus_distance = 1.0f;
 	exposure_factor = 1.0f;
@@ -1674,6 +1675,29 @@ static Vec4f causticRightWS(const Vec4f& sun_dir)
 	const Vec4f right = crossProduct(sun_dir, Vec4f(0, 0, 1, 0));
 	const float right_len = right.length();
 	return (right_len > 1.0e-6f) ? (right * (1 / right_len)) : Vec4f(1, 0, 0, 0); // Any horizontal direction will do when the sun is straight up.
+}
+
+
+// Water optical properties, per metre, at ~650/550/450 nm.  Approximate values, after Petzold's measurements as tabulated
+// in Mobley, 'Light and Water'.  Absorption is pure water (Pope & Fry) plus, for coastal water, chlorophyll and dissolved
+// organic matter, which absorb most in the blue.  Scattering is from suspended particles, rising gently towards the blue.
+// The coefficients are linear in the concentration of what is in the water, so are interpolated linearly by turbidity.
+static void setWaterUniforms(MaterialCommonUniforms& uniforms, float water_turbidity)
+{
+	const Vec4f clear_ocean_sigma_a(0.35f, 0.065f, 0.02f, 0);
+	const Vec4f clear_ocean_sigma_s(0.03f, 0.035f, 0.04f, 0);
+	const Vec4f coastal_sigma_a    (0.40f, 0.15f,  0.1f,  0); // (0.40, 0.15, 0.22)
+	const Vec4f coastal_sigma_s    (0.19f, 0.22f,  0.25f, 0);
+
+	const float t = myClamp(water_turbidity, 0.f, 1.f);
+	uniforms.water_sigma_a = clear_ocean_sigma_a + (coastal_sigma_a - clear_ocean_sigma_a) * t;
+	uniforms.water_sigma_s = clear_ocean_sigma_s + (coastal_sigma_s - clear_ocean_sigma_s) * t;
+	uniforms.water_sigma_t = uniforms.water_sigma_a + uniforms.water_sigma_s;
+
+	// Distance through the water past which the scene behind is attenuated to nothing: transmittance < exp(-8) ~= 3.4e-4.
+	// T = exp(-sigma_t d)  =>  d = -log(T) / sigma_t ~= 8 / sigma_t.  Uses the smallest component, the least attenuated wavelength.
+	const float min_sigma_t = myMin(uniforms.water_sigma_t[0], uniforms.water_sigma_t[1], uniforms.water_sigma_t[2]);
+	uniforms.water_sigma_t[3] = 8.f / min_sigma_t;
 }
 
 
@@ -7718,6 +7742,7 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 			common_uniforms.h_over_l = 2.f;
 			common_uniforms.env_phi = current_scene->sun_phi;
 			common_uniforms.water_level_z = current_scene->water_level_z;
+			setWaterUniforms(common_uniforms, current_scene->water_turbidity);
 			common_uniforms.camera_type = (int)OpenGLScene::CameraType_Perspective;
 
 			// DO_SSAO_FLAG is deliberately not set: the SSAO textures are sized for the main viewport and hold the
@@ -8419,6 +8444,7 @@ void OpenGLEngine::draw()
 	common_uniforms.h_over_l = cur_scene->use_sensor_height / cur_scene->lens_sensor_dist;
 	common_uniforms.env_phi = cur_scene->sun_phi;
 	common_uniforms.water_level_z = cur_scene->water_level_z;
+	setWaterUniforms(common_uniforms, cur_scene->water_turbidity);
 	common_uniforms.camera_type = (int)cur_scene->camera_type;
 	common_uniforms.mat_common_flags = (cur_scene->cloud_shadows ? CLOUD_SHADOWS_FLAG : 0) | (settings.ssao ? DO_SSAO_FLAG : 0) | (use_probe_irradiance ? USE_PROBE_IRRADIANCE_FLAG : 0) | (use_probe_grid ? USE_PROBE_GRID_FLAG : 0) | (use_probe_visibility ? USE_PROBE_VISIBILITY_FLAG : 0) |
 		(settings.msaa_samples >= 2 ? ALPHA_TO_COVERAGE_ENABLED_FLAG : 0) | (cur_scene->draw_water ? DRAW_WATER_FLAG : 0);

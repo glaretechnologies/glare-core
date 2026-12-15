@@ -222,7 +222,7 @@ float waterInscatterSunVisFraction(vec3 start_ws, float start_depth, vec3 unit_d
 	float mu_s = sqrt(1.0 - (1.0 - square(max(0.0, sundir_ws.z))) * (1.0 / square(WATER_IOR)));
 	vec3 sun_dir_w = vec3(sundir_ws.xy * (1.0 / WATER_IOR), mu_s);
 
-	float k = WATER_SIGMA_T.y * (1.0 + mu_v / mu_s);
+	float k = water_sigma_t.y * (1.0 + mu_v / mu_s);
 	float cdf_d = 1.0 - exp(-k * d); // Unnormalised CDF at d.  k is negative for a segment rising faster than the sunlight does, which this still handles.
 
 	const int NUM_SAMPLES = 4;
@@ -272,7 +272,7 @@ vec3 colourForUnderwaterPoint(vec3 refracted_hitpos_ws, float refracted_px, floa
 	// Since the caustic is focused light, we should dim the src texture slightly between the focused caustic light areas.
 //	src_col *= mix(vec3(1.0), vec3(0.3, 0.5, 0.7) + vec3(3.0, 1.0, 0.8) * caustic_val * 7.0, caustic_depth_factor * sun_lambert_factor);
 
-	vec3 attentuated_col = src_col * exp(WATER_SIGMA_T * -final_refracted_water_ground_d);
+	vec3 attentuated_col = src_col * exp(water_sigma_t.xyz * -final_refracted_water_ground_d);
 
 	return attentuated_col + inscattering;
 }
@@ -823,7 +823,7 @@ void main()
 			float reflected_seg_sun_vis = waterInscatterSunVisFraction(pos_ws, /*start_depth=*/0.0, reflected_dir_ws, final_refracted_water_ground_d, water_sample_seed);
 			vec3 inscattering = waterInscatteredRadiance(cam_depth, I, cam_to_surface_dist,
 					sundir_ws.xyz, sun_spec_rad_times_solid_angle.xyz, sky_av_spec_rad.xyz, cam_seg_sun_vis) +
-				exp(WATER_SIGMA_T * -cam_to_surface_dist) * waterInscatteredRadiance(/*start_depth=*/0.0, reflected_dir_ws, final_refracted_water_ground_d,
+				exp(water_sigma_t.xyz * -cam_to_surface_dist) * waterInscatteredRadiance(/*start_depth=*/0.0, reflected_dir_ws, final_refracted_water_ground_d,
 					sundir_ws.xyz, sun_spec_rad_times_solid_angle.xyz, sky_av_spec_rad.xyz, reflected_seg_sun_vis);
 
 			col = colourForUnderwaterPoint(refracted_hitpos_ws, refracted_px, refracted_py, cam_to_ground_hit_dist, water_to_ground_sun_d, inscattering);

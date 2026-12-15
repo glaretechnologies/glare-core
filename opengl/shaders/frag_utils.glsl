@@ -112,32 +112,6 @@ highp float rayPlaneIntersect(highp vec3 raystart, vec3 ray_unitdir, highp float
 }
 
 
-// Water optical properties, per metre, at ~650/550/450 nm.  Approximate values, after Petzold's measurements as tabulated
-// in Mobley, 'Light and Water'.  Absorption is pure water (Pope & Fry) plus, for coastal water, chlorophyll and dissolved
-// organic matter, which absorb most in the blue.  Scattering is from suspended particles, rising gently towards the blue.
-const vec3 CLEAR_OCEAN_SIGMA_A = vec3(0.35, 0.065, 0.02);
-const vec3 CLEAR_OCEAN_SIGMA_S = vec3(0.03, 0.035, 0.04);
-const vec3 COASTAL_SIGMA_A     = vec3(0.40, 0.15, 0.1); // vec3(0.40, 0.15, 0.22);
-const vec3 COASTAL_SIGMA_S     = vec3(0.19, 0.22, 0.25);
-
-const float WATER_TURBIDITY = 0.2; // 0 = clear ocean, 1 = coastal.  The coefficients are linear in the concentration of what is in the water.
-
-// Written out rather than with mix(), so these stay constant expressions on all GLSL versions.
-const vec3 WATER_SIGMA_A = CLEAR_OCEAN_SIGMA_A + (COASTAL_SIGMA_A - CLEAR_OCEAN_SIGMA_A) * WATER_TURBIDITY;
-const vec3 WATER_SIGMA_S = CLEAR_OCEAN_SIGMA_S + (COASTAL_SIGMA_S - CLEAR_OCEAN_SIGMA_S) * WATER_TURBIDITY;
-const vec3 WATER_SIGMA_T = WATER_SIGMA_A + WATER_SIGMA_S;
-
-// Distance through the water past which the scene behind is attenuated to nothing: transmittance < exp(-8) ~= 3.4e-4.
-// T = exp(-sigma_t d)
-// log(T) = -sigma_t d
-// d = log(T) / -sigma_t 
-// Say T = 3.4e-4
-// d = log(3.4e-4) / -sigma_t ~= -8 / -sigma_t = 8 / sigma_t.
-float waterMaxVisibleDist()
-{
-	return 8.0 / min(WATER_SIGMA_T.x, min(WATER_SIGMA_T.y, WATER_SIGMA_T.z));
-}
-
 const float WATER_IOR = 1.333;
 
 
@@ -145,6 +119,15 @@ const float WATER_IOR = 1.333;
 vec3 integrateExp(vec3 k, float d)
 {
 	return mix((vec3(1.0) - exp(-k * d)) / k, vec3(d), lessThan(abs(k), vec3(1.0e-4)));
+}
+
+
+#if defined(HAVE_MATERIAL_COMMON_UNIFORMS) // The water optical properties below are in MaterialCommonUniforms.
+
+// Distance through the water past which the scene behind is attenuated to nothing: transmittance < exp(-8) ~= 3.4e-4.
+float waterMaxVisibleDist()
+{
+	return water_sigma_t.w;
 }
 
 
@@ -176,17 +159,19 @@ vec3 waterInscatteredRadiance(float start_depth, vec3 unit_dir, float d, vec3 su
 	float phase = (1.0 - g*g) / (4.0 * PI * pow(1.0 + g*g - 2.0 * g * cos_theta, 1.5));
 
 	// Sunlight reaching depth z has travelled z / mu_s through the water.
-	vec3 sun_term = WATER_SIGMA_S * (phase * sun_vis) * sun_irradiance * exp(WATER_SIGMA_T * (-start_depth / mu_s)) *
-		integrateExp(WATER_SIGMA_T * (1.0 + mu_v / mu_s), d);
+	vec3 sun_term = water_sigma_s.xyz * (phase * sun_vis) * sun_irradiance * exp(water_sigma_t.xyz * (-start_depth / mu_s)) *
+		integrateExp(water_sigma_t.xyz * (1.0 + mu_v / mu_s), d);
 
 	// Skylight is treated as an isotropic radiance field in the water: sky_av_rad over the upper hemisphere, less ~7%
-	// Fresnel reflection, decaying with depth at roughly WATER_SIGMA_T.  Scalar irradiance 2 pi L, times the isotropic
+	// Fresnel reflection, decaying with depth at roughly water_sigma_t.  Scalar irradiance 2 pi L, times the isotropic
 	// phase function 1 / (4 pi), gives the factor 0.5.
-	vec3 sky_term = WATER_SIGMA_S * (0.5 * 0.93) * sky_av_rad * exp(WATER_SIGMA_T * -start_depth) *
-		integrateExp(WATER_SIGMA_T * (1.0 + mu_v), d);
+	vec3 sky_term = water_sigma_s.xyz * (0.5 * 0.93) * sky_av_rad * exp(water_sigma_t.xyz * -start_depth) *
+		integrateExp(water_sigma_t.xyz * (1.0 + mu_v), d);
 
 	return sun_term + sky_term;
 }
+
+#endif // HAVE_MATERIAL_COMMON_UNIFORMS
 
 
 

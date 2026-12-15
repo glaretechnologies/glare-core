@@ -694,6 +694,8 @@ public:
 
 	float water_level_z; // Default = 0.  Controls drawing of underwater caustics.
 
+	float water_turbidity; // [0, 1].  0 = clear ocean, 1 = coastal.  Default = 0.2.
+
 	float dof_blur_strength; // Default = 0.
 	float dof_blur_focus_distance; // Default = 1.
 
@@ -1058,6 +1060,11 @@ struct MaterialCommonUniforms
 	// Basis of the plane normal to the sun direction that the underwater caustics are projected onto.
 	Vec4f caustic_right_ws;
 	Vec4f caustic_up_ws;
+
+	// Water absorption, scattering and extinction coefficients, per metre, for the scene's water_turbidity.  See setWaterUniforms().
+	Vec4f water_sigma_a;
+	Vec4f water_sigma_s;
+	Vec4f water_sigma_t; // w = distance through the water past which the scene behind is attenuated to nothing.
 };
 
 
