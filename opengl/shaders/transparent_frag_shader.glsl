@@ -75,7 +75,7 @@ uniform sampler2D emission_tex;
 //----------------------------------------------------------------------------------------------------------------------------
 
 #if USE_SSBOS
-layout (std430) buffer LightDataStorage
+layout (std430) readonly buffer LightDataStorage
 {
 	LightData light_data[];
 };

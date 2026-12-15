@@ -16,7 +16,7 @@ layout (std140) uniform JointMatrixUniforms
 
 #if PER_OB_DATA_SSBO
 // The data for all objects is in an SSBO, and per_ob_data_index, which is set for each object drawn, selects the data for this object.
-layout(std430) buffer PerObjectVertUniforms
+layout(std430) readonly buffer PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data_array[];
 };
