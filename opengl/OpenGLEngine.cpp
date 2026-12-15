@@ -2242,8 +2242,8 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 			settings.shadow_mapping = false; // Shadow mapping with Intel drivers on Mac just seems to cause crashes, so disable shadow mapping.
 
 		// Don't use bindless textures with Intel drivers/GPUs, they don't seem to work properly.  (Deadstock was having issues with textures being seemingly randomly assigned)
-		// On ATI/AMD, allocating and making a sufficient number of bindless textures resident causes a crash, somewhere around 2800 bindless textures.
-		// Avoid this crash by just not using them.
+		// On ATI/AMD, allocating and making a sufficient number of bindless textures resident goes over a severe performance cliff at 1000. See https://x.com/NickChapmn/status/2132817463717089483
+		// Avoid this cliff by just not using them.
 		use_bindless_textures = settings.allow_bindless_textures && GL_ARB_bindless_texture_support && !is_intel_vendor && !is_ati_vendor;
 
 
@@ -3914,7 +3914,8 @@ OpenGLProgramRef OpenGLEngine::getDepthDrawProgram(const ProgramKey& key_) // Th
 		addProgram(prog);
 		prog->key = key;
 		prog->is_depth_draw = true;
-		prog->is_depth_draw_with_alpha_test = key.alpha_test;
+		prog->depth_draw_samples_diffuse_tex  = key.alpha_test || key.sdf_text;
+		prog->depth_draw_reads_depth_uniforms = key.alpha_test || key.sdf_text || key.imposter || key.imposterable || key.materialise_effect;
 		prog->uses_vert_uniform_buf_obs = true;
 		prog->supports_gpu_resident = true;
 		prog->uses_skinning = key.skinning;
@@ -5081,7 +5082,7 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 			const uint32 cur_face_cull = faceCullBits(object, object.materials[mat_index]);
 			if((cur_depth_prog != prev_depth_prog) || // If batch depth-draw prog differs:
 				(cur_face_cull != prev_face_cull) || // or face culling differs:
-				(cur_depth_prog && cur_depth_prog->is_depth_draw_with_alpha_test) || // Or if the programs both do alpha testing:
+				(cur_depth_prog && cur_depth_prog->depth_draw_samples_diffuse_tex) || // Or if the programs both do alpha testing:
 				(use_src_batches[i].prim_start_offset_B != next_contiguous_offset)) // Or this batch's primitives are not immediately after the previous batch's primitives:
 			{
 				if(prev_depth_prog) // Will be NULL for transparent materials and when i = 0.  We don't need a batch for transparent materials.
@@ -5112,7 +5113,7 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 			const uint32 cur_face_cull = faceCullBits(object, object.materials[mat_index]);
 			if((cur_depth_prog != prev_depth_prog) || // If batch depth-draw prog differs:
 				(cur_face_cull != prev_face_cull) || // or face culling differs:
-				(cur_depth_prog && cur_depth_prog->is_depth_draw_with_alpha_test) || // Or if the programs both do alpha testing:
+				(cur_depth_prog && cur_depth_prog->depth_draw_samples_diffuse_tex) || // Or if the programs both do alpha testing:
 				(use_src_batches[i].prim_start_offset_B != next_contiguous_offset)) // Or this batch's primitives are not immediately after the previous batch's primitives:
 			{
 				// The depth-draw material changed.  So finish the batch.
@@ -13972,51 +13973,40 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 
 				//const Matrix4f proj_view_model_matrix = proj_mat * view_mat * ob.ob_to_world_matrix;
 				//glUniformMatrix4fv(shader_prog->uniform_locations.proj_view_model_matrix_location, 1, false, proj_view_model_matrix.e);
-				if(prog->is_depth_draw_with_alpha_test)
+				if(prog->depth_draw_reads_depth_uniforms)
 				{
-					assert(opengl_mat.albedo_texture.nonNull()); // We should only be using the depth shader with alpha test if there is a texture with alpha.
-
 					DepthUniforms uniforms;
-
 					uniforms.texture_upper_left_matrix_col0.x = opengl_mat.tex_matrix.e[0];
 					uniforms.texture_upper_left_matrix_col0.y = opengl_mat.tex_matrix.e[2];
 					uniforms.texture_upper_left_matrix_col1.x = opengl_mat.tex_matrix.e[1];
 					uniforms.texture_upper_left_matrix_col1.y = opengl_mat.tex_matrix.e[3];
 					uniforms.texture_matrix_translation = opengl_mat.tex_translation;
 
-					if(this->use_bindless_textures)
+					if(prog->depth_draw_samples_diffuse_tex)
 					{
-						if(opengl_mat.albedo_texture.nonNull())
+						assert(opengl_mat.albedo_texture.nonNull()); // The depth shader samples the diffuse texture, so the material must have one.
+						if(this->use_bindless_textures)
+						{
 							uniforms.diffuse_tex = opengl_mat.albedo_texture->getBindlessTextureHandle();
+						}
+						else
+						{
+							assert(prog->uniform_locations.diffuse_tex_location >= 0);
+							bindTextureToTextureUnitRaw(*opengl_mat.albedo_texture, /*texture_unit_index=*/DIFFUSE_TEXTURE_UNIT_INDEX);
+							invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+						}
 					}
 					else
-					{
-						assert(prog->uniform_locations.diffuse_tex_location >= 0);
-						bindTextureToTextureUnitRaw(*opengl_mat.albedo_texture, /*texture_unit_index=*/DIFFUSE_TEXTURE_UNIT_INDEX);
-						invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
-					}
+						uniforms.diffuse_tex = 0;
+
 
 					// Just set IMPOSTER_TEX_HAS_MULTIPLE_ANGLES flag which is the only one used in depth_frag_shader.glsl
 					uniforms.flags                   = opengl_mat.imposter_tex_has_multiple_angles ? IMPOSTER_TEX_HAS_MULTIPLE_ANGLES : 0;
-			
 					uniforms.begin_fade_out_distance = opengl_mat.begin_fade_out_distance;
 					uniforms.end_fade_out_distance   = opengl_mat.end_fade_out_distance;
 					uniforms.materialise_lower_z	 = opengl_mat.materialise_lower_z;
 					uniforms.materialise_upper_z	 = opengl_mat.materialise_upper_z;
 					uniforms.materialise_start_time  = opengl_mat.materialise_start_time;
-
-					this->depth_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(DepthUniforms));
-				}
-				else if(prog->key.sdf_text || prog->key.imposter || prog->key.imposterable || prog->key.materialise_effect)
-				{
-					DepthUniforms uniforms;
-
-					uniforms.flags                   = 0;
-					uniforms.begin_fade_out_distance = opengl_mat.begin_fade_out_distance;
-					uniforms.end_fade_out_distance   = opengl_mat.end_fade_out_distance;
-					uniforms.materialise_lower_z	 = opengl_mat.materialise_lower_z;
-					uniforms.materialise_upper_z	 = opengl_mat.materialise_upper_z;
-					uniforms.materialise_start_time	 = opengl_mat.materialise_start_time;
 
 					this->depth_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(DepthUniforms));
 				}
