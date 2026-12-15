@@ -21,15 +21,25 @@ uniform sampler2D cirrus_tex;
 //----------------------------------------------------------------------------------------------------------------------------
 #if OB_AND_MAT_DATA_GPU_RESIDENT
 
-flat in int material_index;
+#if USE_MULTIDRAW_ELEMENTS_INDIRECT
+flat in int material_index; // Per-draw material index from the vertex shader (gl_DrawID is not available in fragment shaders)
+#define MAT_INDEX material_index
+#else
+// Read the material index directly from the per-draw uniform block, so the compiler knows it is dynamically uniform.
+layout (std140) uniform ObJointAndMatIndices
+{
+	ObJointAndMatIndicesStruct ob_joint_and_mat_indices;
+};
+#define MAT_INDEX ob_joint_and_mat_indices.material_index
+#endif
 
 
-layout(std430) buffer PhongUniforms
+layout(std430) readonly buffer PhongUniforms
 {
 	MaterialData material_data[];
 };
 
-#define MAT_UNIFORM					material_data[material_index]
+#define MAT_UNIFORM					material_data[MAT_INDEX]
 
 #define DIFFUSE_TEX					MAT_UNIFORM.diffuse_tex
 #define EMISSION_TEX				MAT_UNIFORM.emission_tex
@@ -143,17 +153,15 @@ void main()
 	highp vec2 main_tex_coords = MAT_UNIFORM.texture_upper_left_matrix_col0 * use_texture_coords.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * use_texture_coords.y + MAT_UNIFORM.texture_matrix_translation;
 
 	vec3 emission_col = vec3(MAT_UNIFORM.emission_colour_r, MAT_UNIFORM.emission_colour_g, MAT_UNIFORM.emission_colour_b);
-	if((MAT_UNIFORM.flags & HAVE_EMISSION_TEX_FLAG) != 0)
-	{
 #if SDF_TEXT
-		float half_w = (fwidth(main_tex_coords.x) + fwidth(main_tex_coords.y)) * 30.0f;
-		vec3 emission_tex_col = texture(EMISSION_TEX, main_tex_coords).xyz;
-		float alpha = smoothstep(0.5f - half_w, 0.5f + half_w, emission_tex_col.w);
-		emission_col *= emission_tex_col * alpha;
+	float half_w = (fwidth(main_tex_coords.x) + fwidth(main_tex_coords.y)) * 30.0f;
+	float dist_field_tex_val = texture(DIFFUSE_TEX, main_tex_coords).w;
+	float sdf_alpha = smoothstep(0.5f - half_w, 0.5f + half_w, dist_field_tex_val);
+	emission_col *= sdf_alpha;
 #else
+	if((MAT_UNIFORM.flags & HAVE_EMISSION_TEX_FLAG) != 0)
 		emission_col *= texture(EMISSION_TEX, main_tex_coords).xyz;
 #endif
-	}
 
 	highp vec4 col;
 #if !ORDER_INDEPENDENT_TRANSPARENCY

@@ -155,3 +155,12 @@ struct LightData
 
 	float padding_l0;
 };
+
+
+struct ObJointAndMatIndicesStruct
+{
+	int per_ob_data_index;
+	int joints_base_index;
+	int material_index;
+	int padding;
+};

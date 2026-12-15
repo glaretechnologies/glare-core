@@ -46,7 +46,7 @@ uniform sampler2D normal_map;
 uniform sampler2D backface_albedo_tex; // For COMBINED we will use backface_albedo_tex for mat info
 #endif
 
-#if FANCY_DOUBLE_SIDED || SDF_TEXT
+#if FANCY_DOUBLE_SIDED
 uniform sampler2D transmission_tex;
 #endif
 
@@ -104,14 +104,26 @@ uniform sampler2D lightmap_tex;
 //----------------------------------------------------------------------------------------------------------------------------
 #if OB_AND_MAT_DATA_GPU_RESIDENT
 
-flat in int material_index;
+#if USE_MULTIDRAW_ELEMENTS_INDIRECT
+flat in int material_index; // Per-draw material index from the vertex shader (gl_DrawID is not available in fragment shaders)
+#define MAT_INDEX material_index
+#else
+// Read the material index directly from the per-draw uniform block, so the compiler knows it is dynamically uniform.
+layout (std140) uniform ObJointAndMatIndices
+{
+	ObJointAndMatIndicesStruct ob_joint_and_mat_indices;
+};
+#define MAT_INDEX ob_joint_and_mat_indices.material_index
+#endif
 
-layout(std430) buffer PhongUniforms
+
+layout(std430) readonly buffer PhongUniforms
 {
 	MaterialData material_data[];
 };
 
-#define MAT_UNIFORM material_data[material_index]
+
+#define MAT_UNIFORM material_data[MAT_INDEX]
 
 //----------------------------------------------------------------------------------------------------------------------------
 #else // else if !OB_AND_MAT_DATA_GPU_RESIDENT:
@@ -160,7 +172,7 @@ uniform highp vec4 blob_positions[8]; // highp: world-space positions
 
 
 #if USE_SSBOS
-layout (std430) buffer LightDataStorage
+layout (std430) readonly buffer LightDataStorage
 {
 	LightData light_data[];
 };
@@ -1408,7 +1420,7 @@ void main()
 
 #if SDF_TEXT
 	float half_w = (fwidth(use_texture_coords.x) + fwidth(use_texture_coords.y)) * 30.0f;
-	float dist_field_tex_val = texture(TRANSMISSION_TEX, use_texture_coords).w;
+	float dist_field_tex_val = texture(DIFFUSE_TEX, use_texture_coords).w;
 	float alpha = smoothstep(0.5f - half_w, 0.5f + half_w, dist_field_tex_val);
 #else
 

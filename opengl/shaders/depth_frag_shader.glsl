@@ -13,15 +13,25 @@ uniform sampler2D blue_noise_tex;
 //----------------------------------------------------------------------------------------------------------------------------
 #if OB_AND_MAT_DATA_GPU_RESIDENT
 
-flat in int material_index;
+#if USE_MULTIDRAW_ELEMENTS_INDIRECT
+flat in int material_index; // Per-draw material index from the vertex shader (gl_DrawID is not available in fragment shaders)
+#define MAT_INDEX material_index
+#else
+// Read the material index directly from the per-draw uniform block, so the compiler knows it is dynamically uniform.
+layout (std140) uniform ObJointAndMatIndices
+{
+	ObJointAndMatIndicesStruct ob_joint_and_mat_indices;
+};
+#define MAT_INDEX ob_joint_and_mat_indices.material_index
+#endif
 
-layout(std430) buffer PhongUniforms
+layout(std430) readonly buffer PhongUniforms
 {
 	MaterialData material_data[];
 };
 
 
-#define MAT_UNIFORM					material_data[material_index]
+#define MAT_UNIFORM					material_data[MAT_INDEX]
 
 #define DIFFUSE_TEX					MAT_UNIFORM.diffuse_tex
 #define METALLIC_ROUGHNESS_TEX		MAT_UNIFORM.metallic_roughness_tex

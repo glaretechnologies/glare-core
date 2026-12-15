@@ -14,7 +14,7 @@ out vec3 rotated_right_ws;
 out vec3 rotated_up_ws;
 
 
-#if OB_AND_MAT_DATA_GPU_RESIDENT
+#if USE_MULTIDRAW_ELEMENTS_INDIRECT
 flat out int material_index;
 #endif
 
@@ -80,7 +80,6 @@ void main()
 	#else
 	// Get from ob_joint_and_mat_indices uniform
 	int per_ob_data_index = ob_joint_and_mat_indices.per_ob_data_index;
-	material_index        = ob_joint_and_mat_indices.material_index;
 	#endif
 
 	mat4 model_matrix  = per_object_data[per_ob_data_index].model_matrix;
