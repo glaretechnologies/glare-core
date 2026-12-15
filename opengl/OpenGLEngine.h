@@ -2134,7 +2134,9 @@ public:
 	static const int NUM_PHONG_TEXTURE_UNITS = 8;
 private:
 	void invalidatePhongTextureBindings(); // Call when something else may have bound textures to the phong texture units.
-	// The textures bound to the phong texture units by bindTexturesForPhongProg(), or NULL if not known.
+	// Bind texture to a phong texture unit, unless bound_phong_textures says it is already bound there.
+	void bindTextureToPhongTextureUnit(const OpenGLTexture& texture, int texture_unit_index);
+	// The textures bound to the phong texture units by bindTextureToPhongTextureUnit(), or NULL if not known.
 	// NOTE: These are compared by pointer, so if a texture were destroyed and a new one allocated at the same address (the ABA problem), a needed bind could be skipped.
 	// That can't happen as long as these are invalidated at the start of each draw() and captureProbe() (the only phong drawing entry points), and textures aren't destroyed
 	// during them.  Post-processing passes also bind textures to these units, which is another reason to invalidate on entry.

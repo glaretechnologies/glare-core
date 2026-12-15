@@ -7375,8 +7375,7 @@ void OpenGLEngine::doPostBuildForParticleDrawProgram(OpenGLProgramRef prog)
 
 void OpenGLEngine::bindParticleTexture(const OpenGLTexture& texture)
 {
-	bindTextureToTextureUnit(texture, DIFFUSE_TEXTURE_UNIT_INDEX); // setStandardTextureUnitUniformsForProgram() in doPostBuildForParticleDrawProgram() points diffuse_tex at this unit.
-	invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+	bindTextureToPhongTextureUnit(texture, DIFFUSE_TEXTURE_UNIT_INDEX); // setStandardTextureUnitUniformsForProgram() in doPostBuildForParticleDrawProgram() points diffuse_tex at this unit.
 }
 
 
@@ -13477,6 +13476,18 @@ void OpenGLEngine::invalidatePhongTextureBindings()
 }
 
 
+void OpenGLEngine::bindTextureToPhongTextureUnit(const OpenGLTexture& texture, int texture_unit_index)
+{
+	const int i = texture_unit_index - DIFFUSE_TEXTURE_UNIT_INDEX;
+	assert(i >= 0 && i < NUM_PHONG_TEXTURE_UNITS);
+	if(bound_phong_textures[i] != &texture)
+	{
+		bindTextureToTextureUnitRaw(texture, texture_unit_index);
+		bound_phong_textures[i] = &texture;
+	}
+}
+
+
 #define doCheck(v) assert(v)
 // Something like assert() that we can use in non-debug mode when needed.
 /*#define doCheck(v) _doCheck((v), (#v))
@@ -13669,8 +13680,7 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 			};
 			glUniformMatrix3fv(shader_prog->uniform_locations.env_texture_matrix_location, /*count=*/1, /*transpose=*/false, tex_elems);
 
-			bindTextureToTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
-			invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+			bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
 		}
 
 		// There seems to be an Emscripten bug where sometimes the uniform values gets changed.  Just set it every frame as a workaround.
@@ -13726,8 +13736,8 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 
 		if(shader_prog->albedo_texture_loc >= 0 && opengl_mat.albedo_texture.nonNull())
 		{
-			bindTextureUnitToSampler(*opengl_mat.albedo_texture, /*texture_unit_index=*/DIFFUSE_TEXTURE_UNIT_INDEX, /*sampler_uniform_location=*/shader_prog->albedo_texture_loc);
-			invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+			bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
+			glUniform1i(shader_prog->albedo_texture_loc, DIFFUSE_TEXTURE_UNIT_INDEX);
 		}
 
 		// Set user uniforms
@@ -13992,8 +14002,7 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 						else
 						{
 							assert(prog->uniform_locations.diffuse_tex_location >= 0);
-							bindTextureToTextureUnitRaw(*opengl_mat.albedo_texture, /*texture_unit_index=*/DIFFUSE_TEXTURE_UNIT_INDEX);
-							invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+							bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
 						}
 					}
 					else
@@ -14038,8 +14047,8 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 
 				if(prog->albedo_texture_loc >= 0 && opengl_mat.albedo_texture)
 				{
-					bindTextureUnitToSampler(*opengl_mat.albedo_texture, /*texture_unit_index=*/DIFFUSE_TEXTURE_UNIT_INDEX, /*sampler_uniform_location=*/prog->albedo_texture_loc);
-					invalidatePhongTextureBindings(); // This bind to a phong texture unit isn't tracked by bindTexturesForPhongProg().
+					bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
+					glUniform1i(prog->albedo_texture_loc, DIFFUSE_TEXTURE_UNIT_INDEX);
 				}
 
 				assert(getBoundTexture2D(FBM_TEXTURE_UNIT_INDEX)        == fbm_tex->texture_handle);
