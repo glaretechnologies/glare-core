@@ -419,8 +419,13 @@ float getShadowMappingSunVisFactor(vec3 pos_ws, in sampler2DShadow dynamic_depth
 	float pixel_hash, vec3 pos_cs, float to_light_dot_n, vec4 dynamic_bias_scales, vec4 static_bias_scales)
 {
 	float dist = -pos_cs.z;
+#if STATIC_SHADOW_MAPS
 	if(dist >= 1024.0)
 		return 1.0;
+#else
+	if(dist >= DEPTH_TEXTURE_SCALE_MULT*DEPTH_TEXTURE_SCALE_MULT) // No shadow maps past the last dynamic cascade.
+		return 1.0;
+#endif
 
 	float pattern_theta = pixel_hash * 6.283185307179586f;
 	mat2 R = mat2(cos(pattern_theta), sin(pattern_theta), -sin(pattern_theta), cos(pattern_theta));
@@ -458,18 +463,23 @@ float getShadowMappingSunVisFactor(vec3 pos_ws, in sampler2DShadow dynamic_depth
 
 			float edge_dist = 0.6f * (DEPTH_TEXTURE_SCALE_MULT * DEPTH_TEXTURE_SCALE_MULT);
 
-			// Blending with static shadow map 0
+			// Blending with static shadow map 0, or fading out to unshadowed if there are no static shadow maps.
 			if(dist > edge_dist)
 			{
+#if STATIC_SHADOW_MAPS
 				vec3 static_shadow_cds = (frag_shadow_texture_matrix[NUM_DYNAMIC_DEPTH_TEXTURES] * pos_ws_4).xyz;
 
 				float static_sun_vis_factor = sampleStaticDepthMap(R, static_shadow_cds, bias_base * static_bias_scales[0], static_depth_tex);
+#else
+				float static_sun_vis_factor = 1.0;
+#endif
 
 				float blend_factor = smoothstep(edge_dist, DEPTH_TEXTURE_SCALE_MULT * DEPTH_TEXTURE_SCALE_MULT, dist);
 				sun_vis_factor = mix(sun_vis_factor, static_sun_vis_factor, blend_factor);
 			}
 		}
 	}
+#if STATIC_SHADOW_MAPS
 	else
 	{
 		if(dist < 64.0)
@@ -506,6 +516,7 @@ float getShadowMappingSunVisFactor(vec3 pos_ws, in sampler2DShadow dynamic_depth
 			sun_vis_factor = sampleStaticDepthMap(R, shadow_cds, bias_base * static_bias_scales[2], static_depth_tex);
 		}
 	}
+#endif // STATIC_SHADOW_MAPS
 
 	return sun_vis_factor;
 }
@@ -529,6 +540,9 @@ float getShadowMappingSunVisFactor(vec3 pos_ws, in sampler2DShadow dynamic_depth
 float getProbeCaptureSunVisFactor(vec3 pos_ws, in sampler2DShadow static_depth_tex,
 	float pixel_hash, float to_light_dot_n, vec4 static_bias_scales)
 {
+#if !STATIC_SHADOW_MAPS
+	return 1.0; // Nothing to sample, so captures see no sun shadows.
+#else
 	float pattern_theta = pixel_hash * 6.283185307179586f;
 	mat2 R = mat2(cos(pattern_theta), sin(pattern_theta), -sin(pattern_theta), cos(pattern_theta));
 
@@ -539,6 +553,7 @@ float getProbeCaptureSunVisFactor(vec3 pos_ws, in sampler2DShadow static_depth_t
 
 	vec3 shadow_cds = (frag_shadow_texture_matrix[NUM_DYNAMIC_DEPTH_TEXTURES] * vec4(pos_ws, 1.0)).xyz;
 	return sampleStaticDepthMap(R, shadow_cds, bias, static_depth_tex);
+#endif
 }
 
 
@@ -546,8 +561,13 @@ float getShadowMappingSunVisFactorFast(vec3 pos_ws, in sampler2DShadow dynamic_d
 	vec3 pos_cs)
 {
 	float dist = -pos_cs.z;
+#if STATIC_SHADOW_MAPS
 	if(dist >= 1024.0)
 		return 1.0;
+#else
+	if(dist >= DEPTH_TEXTURE_SCALE_MULT*DEPTH_TEXTURE_SCALE_MULT) // No shadow maps past the last dynamic cascade.
+		return 1.0;
+#endif
 
 	vec4 pos_ws_4 = vec4(pos_ws, 1.0);
 	float sun_vis_factor = 0.0;
@@ -577,12 +597,17 @@ float getShadowMappingSunVisFactorFast(vec3 pos_ws, in sampler2DShadow dynamic_d
 			float edge_dist = 0.6f * (DEPTH_TEXTURE_SCALE_MULT * DEPTH_TEXTURE_SCALE_MULT);
 			if(dist > edge_dist)
 			{
+#if STATIC_SHADOW_MAPS
 				vec3 static_shadow_cds = (frag_shadow_texture_matrix[NUM_DYNAMIC_DEPTH_TEXTURES] * pos_ws_4).xyz;
 				float static_sun_vis_factor = sampleStaticDepthMapFast(static_shadow_cds, static_depth_tex);
+#else
+				float static_sun_vis_factor = 1.0; // Fade out to unshadowed.
+#endif
 				sun_vis_factor = mix(sun_vis_factor, static_sun_vis_factor, smoothstep(edge_dist, DEPTH_TEXTURE_SCALE_MULT * DEPTH_TEXTURE_SCALE_MULT, dist));
 			}
 		}
 	}
+#if STATIC_SHADOW_MAPS
 	else
 	{
 		if(dist < 64.0)
@@ -619,6 +644,7 @@ float getShadowMappingSunVisFactorFast(vec3 pos_ws, in sampler2DShadow dynamic_d
 			sun_vis_factor = sampleStaticDepthMapFast(shadow_cds, static_depth_tex);
 		}
 	}
+#endif // STATIC_SHADOW_MAPS
 
 	return sun_vis_factor;
 }

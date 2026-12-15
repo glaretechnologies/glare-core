@@ -19,6 +19,7 @@ ShadowMapping::ShadowMapping()
 		dynamic_cascade_bias_scale[i] = 0;
 	for(int i=0; i<NUM_STATIC_DEPTH_TEXTURES * 2; ++i)
 	{
+		static_tex_matrix[i] = Matrix4f::identity(); // Stays identity if there are no static depth textures.
 		static_cascade_bias_scale[i] = 0;
 		terrain_min_z[i] = -1.0e10f;
 	}
@@ -61,8 +62,10 @@ void ShadowMapping::init(OpenGLEngine* opengl_engine)
 		}
 	}
 
-	static_w = initial_base_res;
-	static_h = initial_base_res * numStaticDepthTextures();
+	const bool create_static = opengl_engine->settings.static_shadow_maps;
+
+	static_w = create_static ? initial_base_res : 0;
+	static_h = create_static ? (initial_base_res * numStaticDepthTextures()) : 0;
 
 	for(int i=0; i<10; ++i)
 	{
@@ -73,7 +76,7 @@ void ShadowMapping::init(OpenGLEngine* opengl_engine)
 		}
 	}
 
-	conPrint("Shadow map res: dynamic: " + toString(dynamic_w) + " x " + toString(dynamic_h) + ", static: " + toString(static_w) + " x " + toString(static_h));
+	conPrint("Shadow map res: dynamic: " + toString(dynamic_w) + " x " + toString(dynamic_h) + ", static: " + (create_static ? (toString(static_w) + " x " + toString(static_h)) : std::string("none")));
 
 
 	// Create depth textures
@@ -84,12 +87,13 @@ void ShadowMapping::init(OpenGLEngine* opengl_engine)
 		OpenGLTexture::Filtering_PCF
 	);
 
-	for(int i=0; i<2; ++i)
-		static_depth_tex[i] = new OpenGLTexture(static_w, static_h, /*opengl_engine=*/opengl_engine,
-			ArrayRef<uint8>(),
-			OpenGLTextureFormat::Format_Depth_Uint16,
-			OpenGLTexture::Filtering_PCF
-		);
+	if(create_static)
+		for(int i=0; i<2; ++i)
+			static_depth_tex[i] = new OpenGLTexture(static_w, static_h, /*opengl_engine=*/opengl_engine,
+				ArrayRef<uint8>(),
+				OpenGLTextureFormat::Format_Depth_Uint16,
+				OpenGLTexture::Filtering_PCF
+			);
 
 	// Create dynamic frame buffer
 	{
@@ -104,20 +108,22 @@ void ShadowMapping::init(OpenGLEngine* opengl_engine)
 	}
 
 	// Attach static depth textures to static frame buffers
-	for(int i=0; i<2; ++i)
+	if(create_static)
 	{
-		static_frame_buffer[i] = new FrameBuffer();
-		static_frame_buffer[i]->attachTexture(*static_depth_tex[i], GL_DEPTH_ATTACHMENT);
+		for(int i=0; i<2; ++i)
+		{
+			static_frame_buffer[i] = new FrameBuffer();
+			static_frame_buffer[i]->attachTexture(*static_depth_tex[i], GL_DEPTH_ATTACHMENT);
 
-		const GLenum is_complete = static_frame_buffer[i]->checkCompletenessStatus();
-		if(is_complete != GL_FRAMEBUFFER_COMPLETE)
-			throw glare::Exception("Error: static ShadowMapping framebuffer is not complete: " + toHexString(is_complete));
+			const GLenum is_complete = static_frame_buffer[i]->checkCompletenessStatus();
+			if(is_complete != GL_FRAMEBUFFER_COMPLETE)
+				throw glare::Exception("Error: static ShadowMapping framebuffer is not complete: " + toHexString(is_complete));
 
-		
-		// Because the static depth textures will take a few frames to be fully filled, and will be used for rendering for a few frames first, clear them so as not to show garbage.
-		static_frame_buffer[i]->bindForDrawing();
-		glClearDepthf(1.f);
-		glClear(GL_DEPTH_BUFFER_BIT); // NOTE: not affected by current viewport dimensions.
+			// Because the static depth textures will take a few frames to be fully filled, and will be used for rendering for a few frames first, clear them so as not to show garbage.
+			static_frame_buffer[i]->bindForDrawing();
+			glClearDepthf(1.f);
+			glClear(GL_DEPTH_BUFFER_BIT); // NOTE: not affected by current viewport dimensions.
+		}
 	}
 
 	FrameBuffer::unbind();

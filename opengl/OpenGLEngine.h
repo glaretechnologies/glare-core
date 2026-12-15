@@ -504,13 +504,17 @@ public:
 	};
 
 
-	OpenGLEngineSettings() : enable_debug_output(false), shadow_mapping(false), shadow_mapping_detail(ShadowMappingDetail_medium), compress_textures(false), render_to_offscreen_renderbuffers(true), screenspace_refl_and_refr(true), depth_fog(false), render_sun_and_clouds(true), render_water_caustics(true), 
+	OpenGLEngineSettings() : enable_debug_output(false), shadow_mapping(false), shadow_mapping_detail(ShadowMappingDetail_medium), static_shadow_maps(true), compress_textures(false), render_to_offscreen_renderbuffers(true), screenspace_refl_and_refr(true), depth_fog(false), render_sun_and_clouds(true), render_water_caustics(true), 
 		max_tex_CPU_mem_usage(1024 * 1024 * 1024ull), max_tex_GPU_mem_usage(1024 * 1024 * 1024ull), use_grouped_vbo_allocator(true), msaa_samples(4), allow_bindless_textures(true), 
 		allow_multi_draw_indirect(true), use_multiple_phong_uniform_bufs(false), ssao_support(true), ssao(false), irradiance_probes_support(false), volumetric_clouds_support(false) {}
 
 	bool enable_debug_output;
 	bool shadow_mapping;
 	ShadowMappingDetail shadow_mapping_detail;
+	// Create and draw the static (far, 36 m - 1 km) shadow map cascades?  True by default.  When false, only the dynamic cascades are
+	// used, so shadows fade out at DEPTH_TEXTURE_SCALE_MULT^2 = 36 m.  Saves two static depth textures (12 MB at ShadowMappingDetail_low).
+	// Cannot be toggled at runtime, since it changes how the shaders are compiled.
+	bool static_shadow_maps;
 	bool compress_textures;
 	//bool use_final_image_buffer; // Render to an off-screen buffer, which can be used for post-processing.  Required for bloom post-processing.
 	bool render_to_offscreen_renderbuffers;  // Render to an off-screen buffer, which can be used for post-processing.  Required for bloom post-processing and screen-space reflections.
@@ -1835,6 +1839,7 @@ private:
 
 	Reference<OpenGLTexture> dummy_black_tex;
 	Reference<OpenGLTexture> dummy_black_array_tex; // A 1x1 array texture with 1 layer.  Its bindless handle is used for material array textures that are absent, see setUniformsForPhongProg().
+	Reference<OpenGLTexture> dummy_depth_tex; // A 1x1 PCF depth texture, bound to shadow map units when shadow maps (or static shadow maps) are disabled so WebGL doesn't warn about unbound sampler2DShadow uniforms.
 	Reference<OpenGLTexture> cosine_env_tex;
 	Reference<OpenGLTexture> specular_env_tex;
 	//Reference<OpenGLTexture> snow_ice_normal_map;

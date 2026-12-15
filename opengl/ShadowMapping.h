@@ -53,6 +53,9 @@ public:
 
 	void setCurStaticDepthTex(int i) { cur_static_depth_tex = i; }
 
+	// False if OpenGLEngineSettings::static_shadow_maps was false at init: static_depth_tex and static_frame_buffer are then null, and shadows end at the last dynamic cascade.
+	bool haveStaticDepthTextures() const { return static_depth_tex[0].nonNull(); }
+
 private:
 	GLARE_DISABLE_COPY(ShadowMapping);
 public:

@@ -2198,6 +2198,15 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 				OpenGLTexture::Wrapping_Repeat, /*has_mipmaps=*/false, /*MSAA_samples=*/-1, /*num_array_images=*/1);
 		}
 
+		{
+			// 1x1 PCF depth texture for unbound sampler2DShadow units (e.g. static_depth_tex when settings.static_shadow_maps is false).
+			// sampler2DShadow requires a depth texture with GL_COMPARE_REF_TO_TEXTURE, so dummy_black_tex cannot be used.
+			this->dummy_depth_tex = new OpenGLTexture(1, 1, this, ArrayRef<uint8>(), OpenGLTextureFormat::Format_Depth_Uint16, OpenGLTexture::Filtering_PCF,
+				OpenGLTexture::Wrapping_Clamp, /*has_mipmaps=*/false);
+			bindTextureToTextureUnit(*this->dummy_depth_tex, DEPTH_TEX_TEXTURE_UNIT_INDEX);
+			bindTextureToTextureUnit(*this->dummy_depth_tex, STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX);
+		}
+
 
 		const bool is_intel_vendor = openglDriverVendorIsIntel();
 		const bool is_ati_vendor   = openglDriverVendorIsATI();
@@ -2281,6 +2290,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		preprocessor_defines += "#define NUM_DYNAMIC_DEPTH_TEXTURES " + (settings.shadow_mapping ? toString(ShadowMapping::numDynamicDepthTextures()) : std::string("0")) + "\n";
 		preprocessor_defines += "#define NUM_STATIC_DEPTH_TEXTURES " + (settings.shadow_mapping ? toString(ShadowMapping::numStaticDepthTextures()) : std::string("0")) + "\n";
 		preprocessor_defines += "#define DEPTH_TEXTURE_SCALE_MULT " + (settings.shadow_mapping ? doubleLiteralString(ShadowMapping::getDynamicDepthTextureScaleMultiplier()) : std::string("1.0")) + "\n";
+		preprocessor_defines += "#define STATIC_SHADOW_MAPS " + ((settings.shadow_mapping && settings.static_shadow_maps) ? std::string("1") : std::string("0")) + "\n";
 
 		preprocessor_defines += "#define DEPTH_FOG " + (settings.depth_fog ? std::string("1") : std::string("0")) + "\n";
 		
@@ -10088,6 +10098,7 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 		depth tex 0:
 		ob set 0 etc..
 		*/
+		if(current_scene->shadow_mapping->haveStaticDepthTextures())
 		{
 			DebugGroup debug_group2("static depth draw");
 
@@ -13260,8 +13271,16 @@ void OpenGLEngine::bindStandardShadowMappingDepthTextures()
 {
 	if(current_scene->shadow_mapping)
 	{
-		bindTextureToTextureUnit(*current_scene->shadow_mapping->dynamic_depth_tex,                                            /*texture_unit_index=*/DEPTH_TEX_TEXTURE_UNIT_INDEX);
-		bindTextureToTextureUnit(*current_scene->shadow_mapping->static_depth_tex[current_scene->shadow_mapping->cur_static_depth_tex], /*texture_unit_index=*/STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX);
+		bindTextureToTextureUnit(*current_scene->shadow_mapping->dynamic_depth_tex, /*texture_unit_index=*/DEPTH_TEX_TEXTURE_UNIT_INDEX);
+		if(current_scene->shadow_mapping->haveStaticDepthTextures())
+			bindTextureToTextureUnit(*current_scene->shadow_mapping->static_depth_tex[current_scene->shadow_mapping->cur_static_depth_tex], /*texture_unit_index=*/STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX);
+		else
+			bindTextureToTextureUnit(*this->dummy_depth_tex, /*texture_unit_index=*/STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX);
+	}
+	else
+	{
+		bindTextureToTextureUnit(*this->dummy_depth_tex, /*texture_unit_index=*/DEPTH_TEX_TEXTURE_UNIT_INDEX);
+		bindTextureToTextureUnit(*this->dummy_depth_tex, /*texture_unit_index=*/STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX);
 	}
 }
 
@@ -13497,7 +13516,9 @@ void OpenGLEngine::setSharedUniformsForProg(const OpenGLProgram& shader_prog, co
 	if(current_scene->shadow_mapping)
 	{
 		assert(getBoundTexture2D(DEPTH_TEX_TEXTURE_UNIT_INDEX)        == current_scene->shadow_mapping->dynamic_depth_tex->texture_handle);
-		assert(getBoundTexture2D(STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX) == current_scene->shadow_mapping->static_depth_tex[current_scene->shadow_mapping->cur_static_depth_tex]->texture_handle);
+		assert(getBoundTexture2D(STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX) == (current_scene->shadow_mapping->haveStaticDepthTextures()
+			? current_scene->shadow_mapping->static_depth_tex[current_scene->shadow_mapping->cur_static_depth_tex]->texture_handle
+			: this->dummy_depth_tex->texture_handle));
 	}
 
 	if(current_scene->main_colour_copy_texture)
