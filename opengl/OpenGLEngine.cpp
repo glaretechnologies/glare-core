@@ -13969,22 +13969,16 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 				if(!use_bindless_textures)
 					bindTexturesForPhongProg(opengl_mat);
 			}
-			else if(prog == this->env_prog.getPointer())
-			{
-				assert(false); // env_prog drawing is done in drawBatch()
-			}
 			else if(prog->is_depth_draw)
 			{
+				// Slow, non-MDI path:
 				assert(!use_multi_draw_indirect); // If multi-draw-indirect was enabled, depth-draw mats would be handled in (use_MDI_and_prog_supports_MDI) branch.
 
-				// Slow, non-MDI path:
-				assert(batch.material_data_or_mat_index == ob.depth_draw_batches[batch_index].material_data_or_mat_index);
-				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index]; // This is the non-MDI case, so material_data_or_mat_index is the index into ob.materials
-
-				//const Matrix4f proj_view_model_matrix = proj_mat * view_mat * ob.ob_to_world_matrix;
-				//glUniformMatrix4fv(shader_prog->uniform_locations.proj_view_model_matrix_location, 1, false, proj_view_model_matrix.e);
 				if(prog->depth_draw_reads_depth_uniforms)
 				{
+					assert(batch.material_data_or_mat_index == ob.depth_draw_batches[batch_index].material_data_or_mat_index);
+					const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index]; // This is the non-MDI case, so material_data_or_mat_index is the index into ob.materials
+
 					DepthUniforms uniforms;
 					uniforms.texture_upper_left_matrix_col0.x = opengl_mat.tex_matrix.e[0];
 					uniforms.texture_upper_left_matrix_col0.y = opengl_mat.tex_matrix.e[2];
@@ -14026,6 +14020,8 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 			}
 			else // Else shader created by user code:
 			{
+				assert(prog != this->env_prog.getPointer()); // env_prog drawing is done in drawBatch()
+
 				// Slow path:
 				assert(batch.material_data_or_mat_index == ob.getUsedBatches()[batch_index].material_index);
 				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index];
