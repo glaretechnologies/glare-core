@@ -1990,11 +1990,8 @@ public:
 	int max_texture_size;
 	bool use_bindless_textures;
 	bool use_multi_draw_indirect;
-	bool use_ob_and_mat_data_gpu_resident;
-	// Without bindless textures, materials can't be GPU-resident, but per-object data can still be: it's kept in per_ob_vert_data_buffer, and each object's data is selected
-	// with a per_ob_data_index uniform, which is much cheaper to set for each object drawn than uploading the data to a uniform buffer.
-	bool use_per_ob_data_ssbo;
-	bool per_ob_data_on_gpu; // Is per-object data kept in per_ob_vert_data_buffer?  = use_ob_and_mat_data_gpu_resident || use_per_ob_data_ssbo
+	bool use_ob_and_mat_data_gpu_resident; // Is both per-object and per-material data kept on the GPU?
+	bool ob_data_gpu_resident; // Is per-object data kept in per_ob_vert_data_buffer?
 	void bindPerObjectVertDataToProgram(OpenGLProgramRef prog);
 	bool use_reverse_z;
 	bool use_scatter_shader; // Use scatter shader for data updates

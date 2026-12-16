@@ -546,8 +546,7 @@ OpenGLEngine::OpenGLEngine(const OpenGLEngineSettings& settings_)
 	use_bindless_textures(false),
 	use_multi_draw_indirect(false),
 	use_ob_and_mat_data_gpu_resident(false),
-	use_per_ob_data_ssbo(false),
-	per_ob_data_on_gpu(false),
+	ob_data_gpu_resident(false),
 	use_reverse_z(true),
 	use_scatter_shader(false),
 	use_probe_irradiance(true),
@@ -2215,7 +2214,8 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		// Build light data buffer.  We will use a SSBO on non-mac, and a UBO on mac, since it doesn't support OpenGL 4.3 for SSBOs.
 		// Intel drivers seem to choke on std430 layouts, see https://github.com/RPCS3/rpcs3/issues/12285
 		// So don't try to use SSBOs (which use the std430 layout) on Intel.
-		if(GL_ARB_shader_storage_buffer_object_support && !is_intel_vendor)
+		const bool working_SSBO_support = GL_ARB_shader_storage_buffer_object_support && !is_intel_vendor;
+		if(working_SSBO_support)
 		{
 			light_buffer = new SSBO();
 			const size_t light_buf_items = 1 << 14;
@@ -2251,23 +2251,24 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		use_reverse_z = clip_control_support;
 
 
-		use_multi_draw_indirect = false;
-		use_ob_and_mat_data_gpu_resident = false;
 #if !defined(OSX) && !defined(EMSCRIPTEN)
-		if(settings.allow_multi_draw_indirect && gl3wIsSupported(4, 6) && use_bindless_textures)
-			use_multi_draw_indirect = true; // Our multi-draw-indirect code uses bindless textures and gl_DrawID, which requires GLSL 4.60 (or ARB_shader_draw_parameters)
+		
+		// Keep per-object data GPU-resident if we can use SSBOs
+		if(working_SSBO_support)
+			ob_data_gpu_resident = true;
 
-		if(use_bindless_textures)
-			use_ob_and_mat_data_gpu_resident = true; // GPU-resident materials require bindless textures
-#endif
+		// Keep both material data and per-object data GPU-resident if we have bindless textures and SSBOs. (GPU-resident materials require bindless textures currently)
+		if(use_bindless_textures && working_SSBO_support)
+		{
+			assert(ob_data_gpu_resident);
+			use_ob_and_mat_data_gpu_resident = true;
+		}
 
-		// If materials can't be GPU-resident, keep per-object data GPU-resident anyway if we can use SSBOs (same conditions as for light_buffer above).
-		use_per_ob_data_ssbo = false;
-#if !defined(OSX) && !defined(EMSCRIPTEN)
-		if(!use_ob_and_mat_data_gpu_resident && GL_ARB_shader_storage_buffer_object_support && !is_intel_vendor)
-			use_per_ob_data_ssbo = true;
+		// Use multi-draw-indirect if allowed in the options and if supported.
+		// Our multi-draw-indirect code uses GPU-resident object and material data and gl_DrawID, which requires GLSL 4.60 (or ARB_shader_draw_parameters)
+		if(settings.allow_multi_draw_indirect && gl3wIsSupported(4, 6) && use_ob_and_mat_data_gpu_resident)
+			use_multi_draw_indirect = true;
 #endif
-		per_ob_data_on_gpu = use_ob_and_mat_data_gpu_resident || use_per_ob_data_ssbo;
 
 		// We will use the 'oct24' format for encoding normals, see 'A Survey of Efficient Representations for Independent Unit Vectors', section 3.3.
 		// Use an integer format, so that MSAA downsampling gives valid normals.
@@ -2311,7 +2312,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		
 		preprocessor_defines += "#define OB_AND_MAT_DATA_GPU_RESIDENT " + (use_ob_and_mat_data_gpu_resident ? std::string("1") : std::string("0")) + "\n";
 
-		preprocessor_defines += "#define PER_OB_DATA_SSBO " + (use_per_ob_data_ssbo ? std::string("1") : std::string("0")) + "\n";
+		preprocessor_defines += "#define OB_DATA_GPU_RESIDENT " + (ob_data_gpu_resident ? std::string("1") : std::string("0")) + "\n";
 
 		preprocessor_defines += "#define USE_SSBOS " + (light_buffer.nonNull() ? std::string("1") : std::string("0")) + "\n";
 
@@ -2399,7 +2400,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		this->version_directive = "#version " + toString(use_glsl_version) + " core";
 #endif
 
-		if(per_ob_data_on_gpu)
+		if(ob_data_gpu_resident)
 		{
 			// Allocate per_ob_vert_data_buffer
 			per_ob_vert_data_buffer = new SSBO();
@@ -2499,7 +2500,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 			glBindBufferBase(GL_UNIFORM_BUFFER, /*binding point=*/LIGHT_DATA_UBO_BINDING_POINT_INDEX, this->light_ubo->handle);
 		}
 
-		if(per_ob_data_on_gpu)
+		if(ob_data_gpu_resident)
 		{
 			// Bind per-object vert data SSBO
 			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, /*binding point=*/PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX, this->per_ob_vert_data_buffer->handle);
@@ -4403,7 +4404,7 @@ void OpenGLEngine::updateObjectDataOnGPU(GLObject& object)
 {
 	ZoneScoped; // Tracy profiler
 
-	if(per_ob_data_on_gpu)
+	if(ob_data_gpu_resident)
 	{
 		PerObjectVertUniforms uniforms;
 		uniforms.model_matrix = object.ob_to_world_matrix;
@@ -4447,7 +4448,7 @@ void OpenGLEngine::updateObjectDataOnGPU(GLObject& object)
 
 void OpenGLEngine::updateObjectLightDataOnGPU(GLObject& object)
 {
-	if(per_ob_data_on_gpu)
+	if(ob_data_gpu_resident)
 	{
 		PerObjectVertUniforms uniforms;
 		for(int i=0; i<GLObject::MAX_NUM_LIGHT_INDICES; ++i)
@@ -4725,7 +4726,7 @@ void OpenGLEngine::waitForAllBuildingProgramsToBuild()
 void OpenGLEngine::bindPerObjectVertDataToProgram(OpenGLProgramRef prog)
 {
 #if !defined(OSX) && !defined(EMSCRIPTEN)
-	if(per_ob_data_on_gpu)
+	if(ob_data_gpu_resident)
 	{
 		if(glGetProgramResourceIndex(prog->program, GL_SHADER_STORAGE_BLOCK, "PerObjectVertUniforms") != GL_INVALID_INDEX)
 		{
@@ -4769,7 +4770,7 @@ Reference<GLObject> OpenGLEngine::allocateObject()
 
 int OpenGLEngine::allocPerObVertDataBufferSpot()
 {
-	assert(per_ob_data_on_gpu);
+	assert(ob_data_gpu_resident);
 
 	if(per_ob_vert_data_free_indices.empty()) // If no free indices remain:
 		expandPerObVertDataBuffer();
@@ -4845,7 +4846,7 @@ void OpenGLEngine::buildObjectData(const Reference<GLObject>& object)
 
 
 	// Alloc spot in uniform buffer.  Note that we need to do this before updateObjectTransformData() which uses object->per_ob_vert_data_index.
-	if(per_ob_data_on_gpu)
+	if(ob_data_gpu_resident)
 		object->per_ob_vert_data_index = allocPerObVertDataBufferSpot();
 
 	object->random_num = rng.nextUInt();
@@ -5492,7 +5493,7 @@ void OpenGLEngine::removeObject(const Reference<GLObject>& object)
 	current_scene->splat_cloud_objects.erase(object);
 	selected_objects.erase(object.getPointer());
 
-	if(per_ob_data_on_gpu)
+	if(ob_data_gpu_resident)
 	{
 		// Deallocate per-ob data: add object data index back to set of free indices.
 		if(object->per_ob_vert_data_index >= 0)

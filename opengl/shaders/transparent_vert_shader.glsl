@@ -68,19 +68,19 @@ SSBO_LAYOUT(JOINT_MATRICES_SSBO_BINDING_POINT_INDEX) readonly buffer JointMatric
 //----------------------------------------------------------------------------------------------------------------------------
 #else // else if !OB_AND_MAT_DATA_GPU_RESIDENT:
 
-#if PER_OB_DATA_SSBO
-// The data for all objects is in an SSBO, and per_ob_data_index, which is set for each object drawn, selects the data for this object.
-SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PerObjectVertUniforms
-{
-	PerObjectVertUniformsStruct per_object_data_array[];
-};
-uniform int per_ob_data_index;
-#define per_object_data per_object_data_array[per_ob_data_index]
-#else
-UBO_LAYOUT(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX) uniform PerObjectVertUniforms
-{
-	PerObjectVertUniformsStruct per_object_data;
-};
+#if OB_DATA_GPU_RESIDENT
+	// The data for all objects is in an SSBO, and per_ob_data_index, which is set for each object drawn, selects the data for this object.
+	SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PerObjectVertUniforms
+	{
+		PerObjectVertUniformsStruct per_object_data_array[];
+	};
+	uniform int per_ob_data_index;
+	#define per_object_data per_object_data_array[per_ob_data_index]
+#else // else if !OB_DATA_GPU_RESIDENT:
+	UBO_LAYOUT(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX) uniform PerObjectVertUniforms
+	{
+		PerObjectVertUniformsStruct per_object_data;
+	};
 #endif
 
 #if SKINNING
