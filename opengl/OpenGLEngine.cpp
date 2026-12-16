@@ -3230,6 +3230,8 @@ void OpenGLEngine::finishBuildingProg(OpenGLProgram* prog)
 	else
 	{
 		// User-defined custom program
+		if(prog->uses_vert_uniform_buf_obs)
+			bindCommonVertUniformBlocksToProgram(prog);
 	}
 
 
