@@ -2372,7 +2372,12 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		preprocessor_defines += "#define FOG_SETTINGS_UBO_BINDING_POINT_INDEX             "; preprocessor_defines += toString(FOG_SETTINGS_UBO_BINDING_POINT_INDEX)              + "\n";
 		preprocessor_defines += "#define CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX           "; preprocessor_defines += toString(CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX)            + "\n";
 
-		preprocessor_defines += "#define PHONG_DATA_SSBO_BINDING_POINT_INDEX "; preprocessor_defines += toString(PHONG_DATA_SSBO_BINDING_POINT_INDEX) + "\n";
+		preprocessor_defines += "#define LIGHT_DATA_SSBO_BINDING_POINT_INDEX              "; preprocessor_defines += toString(LIGHT_DATA_SSBO_BINDING_POINT_INDEX)               + "\n";
+		preprocessor_defines += "#define PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX        "; preprocessor_defines += toString(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX)         + "\n";
+		preprocessor_defines += "#define PHONG_DATA_SSBO_BINDING_POINT_INDEX              "; preprocessor_defines += toString(PHONG_DATA_SSBO_BINDING_POINT_INDEX)               + "\n";
+		preprocessor_defines += "#define OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX      "; preprocessor_defines += toString(OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX)       + "\n";
+		preprocessor_defines += "#define JOINT_MATRICES_SSBO_BINDING_POINT_INDEX          "; preprocessor_defines += toString(JOINT_MATRICES_SSBO_BINDING_POINT_INDEX)           + "\n";
+		preprocessor_defines += "#define DATA_UPDATES_SSBO_BINDING_POINT_INDEX            "; preprocessor_defines += toString(DATA_UPDATES_SSBO_BINDING_POINT_INDEX)             + "\n";
 
 
 		int use_glsl_version = 330;
@@ -3117,8 +3122,11 @@ void OpenGLEngine::buildPrograms()
 
 		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, /*binding point=*/DATA_UPDATES_SSBO_BINDING_POINT_INDEX, this->data_updates_ssbo->handle);
 
-		bindShaderStorageBlockToProgram(scatter_data_prog, "DataUpdate", DATA_UPDATES_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(scatter_data_prog, "PerObjectVertUniforms", PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindShaderStorageBlockToProgram(scatter_data_prog, "DataUpdate", DATA_UPDATES_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(scatter_data_prog, "PerObjectVertUniforms", PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+		}
 	}
 
 	//------------------------------------------- Build draw_aurora_tex_prog -------------------------------------------
@@ -3685,14 +3693,14 @@ void OpenGLEngine::doPostBuildForPhongProgram(OpenGLProgramRef phong_prog)
 	else
 	{
 		// Bind multi-draw-indirect SSBOs to program
-		bindShaderStorageBlockToProgram(phong_prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(phong_prog, "JointMatricesStorage",		JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(phong_prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
-		if(use_multi_draw_indirect)
-			bindShaderStorageBlockToProgram(phong_prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
-		else
+		if(!binding_point_layout_qualifier_support)
 		{
-			if(!binding_point_layout_qualifier_support)
+			bindShaderStorageBlockToProgram(phong_prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(phong_prog, "JointMatricesStorage",		JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(phong_prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
+			if(use_multi_draw_indirect)
+				bindShaderStorageBlockToProgram(phong_prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
+			else
 				bindUniformBlockToProgram(phong_prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
 		}
 	}
@@ -3707,7 +3715,10 @@ void OpenGLEngine::doPostBuildForPhongProgram(OpenGLProgramRef phong_prog)
 	}
 		
 	if(light_buffer.nonNull())
-		bindShaderStorageBlockToProgram(phong_prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
+	{
+		if(!binding_point_layout_qualifier_support)
+			bindShaderStorageBlockToProgram(phong_prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
+	}
 	else
 		// Bind "LightDataStorage" uniform block in the shader to the binding point with index LIGHT_DATA_UBO_BINDING_POINT_INDEX.
 		bindUniformBlockToProgram(phong_prog, "LightDataStorage",		LIGHT_DATA_UBO_BINDING_POINT_INDEX);
@@ -3780,14 +3791,14 @@ void OpenGLEngine::doPostBuildForTransparentProgram(OpenGLProgramRef prog)
 	}
 	else
 	{
-		bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
-		if(use_multi_draw_indirect)
-			bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
-		else
+		if(!binding_point_layout_qualifier_support)
 		{
-			if(!binding_point_layout_qualifier_support)
+			bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
+			if(use_multi_draw_indirect)
+				bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
+			else
 				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
 		}
 	}
@@ -3799,7 +3810,10 @@ void OpenGLEngine::doPostBuildForTransparentProgram(OpenGLProgramRef prog)
 	}
 
 	if(light_buffer.nonNull())
-		bindShaderStorageBlockToProgram(prog, "LightDataStorage",	LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
+	{
+		if(!binding_point_layout_qualifier_support)
+			bindShaderStorageBlockToProgram(prog, "LightDataStorage",	LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
+	}
 	else
 		bindUniformBlockToProgram(prog, "LightDataStorage",			LIGHT_DATA_UBO_BINDING_POINT_INDEX);
 }
@@ -3884,14 +3898,14 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 		}
 		else
 		{
-			bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
-			//bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
-			bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
-			if(use_multi_draw_indirect)
-				bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
-			else
+			if(!binding_point_layout_qualifier_support)
 			{
-				if(!binding_point_layout_qualifier_support)
+				bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+				//bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
+				bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
+				if(use_multi_draw_indirect)
+					bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
+				else
 					bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
 			}
 		}
@@ -4053,14 +4067,14 @@ void OpenGLEngine::doPostBuildForDepthDrawProgram(OpenGLProgramRef prog)
 	}
 	else
 	{
-		bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
-		bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
-		if(use_multi_draw_indirect)
-			bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
-		else
+		if(!binding_point_layout_qualifier_support)
 		{
-			if(!binding_point_layout_qualifier_support)
+			bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
+			if(use_multi_draw_indirect)
+				bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
+			else
 				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
 		}
 	}
@@ -4715,7 +4729,8 @@ void OpenGLEngine::bindPerObjectVertDataToProgram(OpenGLProgramRef prog)
 	{
 		if(glGetProgramResourceIndex(prog->program, GL_SHADER_STORAGE_BLOCK, "PerObjectVertUniforms") != GL_INVALID_INDEX)
 		{
-			bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms", PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+			if(!binding_point_layout_qualifier_support)
+				bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms", PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
 			// This may be -1, if the shader variant doesn't read per-object data, e.g. imposters with instance matrices.  In which case nothing needs to be set when drawing.
 			prog->per_ob_data_index_loc = prog->getUniformLocation("per_ob_data_index");
 			return;

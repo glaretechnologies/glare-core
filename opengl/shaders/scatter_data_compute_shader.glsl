@@ -12,13 +12,13 @@ struct DataUpdateStruct
 
 
 
-layout(std430, binding=0) buffer DataUpdate
+SSBO_LAYOUT(DATA_UPDATES_SSBO_BINDING_POINT_INDEX) buffer DataUpdate
 {
 	DataUpdateStruct data_updates[];
 };
 
 
-layout(std430, binding=1) buffer PerObjectVertUniforms
+SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) buffer PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data[];
 };

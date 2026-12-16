@@ -25,8 +25,7 @@ UBO_LAYOUT(OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX) uniform ObJointAndM
 #define MAT_INDEX ob_joint_and_mat_indices.material_index
 #endif
 
-//SSBO_LAYOUT(PHONG_DATA_SSBO_BINDING_POINT_INDEX) 
-layout(std430) readonly buffer PhongUniforms
+SSBO_LAYOUT(PHONG_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PhongUniforms
 {
 	MaterialData material_data[];
 };

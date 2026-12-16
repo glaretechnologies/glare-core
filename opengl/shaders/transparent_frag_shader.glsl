@@ -34,7 +34,7 @@ UBO_LAYOUT(OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX) uniform ObJointAndM
 #endif
 
 
-layout(std430) readonly buffer PhongUniforms
+SSBO_LAYOUT(PHONG_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PhongUniforms
 {
 	MaterialData material_data[];
 };
@@ -75,7 +75,7 @@ uniform sampler2D emission_tex;
 //----------------------------------------------------------------------------------------------------------------------------
 
 #if USE_SSBOS
-layout (std430) readonly buffer LightDataStorage
+SSBO_LAYOUT(LIGHT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer LightDataStorage
 {
 	LightData light_data[];
 };

@@ -71,20 +71,20 @@ flat out ivec4 light_indices_1;
 //----------------------------------------------------------------------------------------------------------------------------
 #if OB_AND_MAT_DATA_GPU_RESIDENT
 
-layout(std430) readonly buffer PerObjectVertUniforms
+SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data[];
 };
 
 
-layout (std430) readonly buffer JointMatricesStorage
+SSBO_LAYOUT(JOINT_MATRICES_SSBO_BINDING_POINT_INDEX) readonly buffer JointMatricesStorage
 {
 	mat4 joint_matrix[];
 };
 
 #if USE_MULTIDRAW_ELEMENTS_INDIRECT
 	// If using MDEI, then the object and mat indices are fetched from indexing into ob_and_mat_indices with gl_DrawID.
-	layout (std430) readonly buffer ObAndMatIndicesStorage
+	SSBO_LAYOUT(OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX) readonly buffer ObAndMatIndicesStorage
 	{
 		int ob_and_mat_indices[];
 	};
@@ -101,7 +101,7 @@ layout (std430) readonly buffer JointMatricesStorage
 
 #if PER_OB_DATA_SSBO
 // The data for all objects is in an SSBO, and per_ob_data_index, which is set for each object drawn, selects the data for this object.
-layout(std430) readonly buffer PerObjectVertUniforms
+SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data_array[];
 };
