@@ -14252,6 +14252,10 @@ void OpenGLEngine::submitBufferedDrawCommands()
 		
 		// Invalidate ob_and_mat_indices SSBO, as we will probably just be updating and using part of the buffer below.
 		// This hopefully allows the driver some leeway in discarding the rest of the buffer, thereby increasing efficiency.
+		// NOTE: On AMD, overwriting this buffer at offset 0 for each flush gives garbage geometry: draws from earlier flushes that are still executing read the
+		// indices written for the current flush, even without the invalidate.  This is a driver bug, as glBufferSubData should be ordered after previous draws.
+		// glFinish() after each multi-draw call, or orphaning the buffer (glBufferData with NULL) before writing it, fixes it.  (draw_indirect_buffer isn't affected.)
+		// A robust fix would be to write each flush's indices at increasing offsets, bind the written range with glBindBufferRange, and orphan only when wrapping.
 		ob_and_mat_indices_ssbo->invalidateBufferData(); // Binds and then invalidates
 
 		assert(num_draw_commands * (sizeof(uint32) * OB_AND_MAT_INDICES_STRIDE) <= ob_and_mat_indices_ssbo->byteSize());
