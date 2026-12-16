@@ -91,19 +91,6 @@ struct OpenGLUniformVal // variant class
 };
 
 
-// If UNIFORM_BUF_PER_MAT_SUPPORT is 1, we allocate a uniform buffer per material.
-// This runs faster on Mac since updating a single uniform buffer each draw call is quite slow on Mac.
-// Mac M1: 42 fps with UNIFORM_BUF_PER_MAT_SUPPORT, 36 fps without, standing in middle of Substrata world.
-// This is only relevant if use_multi_draw_indirect is false, e.g. on old OpenGL implementations (Macs).
-// UNIFORM_BUF_PER_MAT_SUPPORT is slower on Windows + RTX 3080: 60.2 fps with, 68 fps without.
-//#ifdef __APPLE__
-//#define UNIFORM_BUF_PER_MAT_SUPPORT 1 // This is slower on Windows + Nvidia GPU when enabled.
-//#else
-//#define UNIFORM_BUF_PER_MAT_SUPPORT 0
-//#endif
-#define UNIFORM_BUF_PER_MAT_SUPPORT 0 // Disabled for now, was getting rendering errors (imposters having incorrect colour and no texture), not worth trying to find issue.
-
-
 class OpenGLMaterial
 {
 public:
@@ -241,10 +228,6 @@ public:
 	js::Vector<OpenGLUniformVal, 16> user_uniform_vals;
 
 	int material_data_index;
-
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-	UniformBufObRef uniform_buf_ob;
-#endif
 };
 
 
@@ -2018,6 +2001,7 @@ public:
 	bool use_order_indep_transparency;
 	bool normal_texture_is_uint;
 	bool EXT_disjoint_timer_query_webgl2_support;
+	bool binding_point_layout_qualifier_support;
 
 	OpenGLEngineSettings settings;
 

@@ -29,7 +29,7 @@ flat in int material_index; // Per-draw material index from the vertex shader (g
 #define MAT_INDEX material_index
 #else
 // Read the material index directly from the per-draw uniform block, so the compiler knows it is dynamically uniform.
-layout (std140) uniform ObJointAndMatIndices
+UBO_LAYOUT(OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX) uniform ObJointAndMatIndices
 {
 	ObJointAndMatIndicesStruct ob_joint_and_mat_indices;
 };
@@ -55,7 +55,7 @@ layout(std430) readonly buffer PhongUniforms
 #else // else if !OB_AND_MAT_DATA_GPU_RESIDENT:
 
 
-layout (std140) uniform PhongUniforms
+UBO_LAYOUT(PHONG_UBO_BINDING_POINT_INDEX) uniform PhongUniforms
 {
 	MaterialData matdata;
 

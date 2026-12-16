@@ -8,7 +8,7 @@ in vec4 weight;
 #endif
 
 #if SKINNING
-layout (std140) uniform JointMatrixUniforms
+UBO_LAYOUT(JOINT_MATRICES_UBO_BINDING_POINT_INDEX) uniform JointMatrixUniforms
 {
 	mat4 joint_matrix[256];
 };
@@ -23,7 +23,7 @@ layout(std430) readonly buffer PerObjectVertUniforms
 uniform int per_ob_data_index;
 #define per_object_data per_object_data_array[per_ob_data_index]
 #else
-layout (std140) uniform PerObjectVertUniforms
+UBO_LAYOUT(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX) uniform PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data;
 };

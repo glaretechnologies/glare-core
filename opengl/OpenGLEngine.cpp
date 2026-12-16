@@ -574,7 +574,8 @@ OpenGLEngine::OpenGLEngine(const OpenGLEngineSettings& settings_)
 	async_texture_loader(NULL),
 	current_bound_phong_uniform_buf_ob_index(0),
 	num_draw_commands(0),
-	reload_shaders_callback(nullptr)
+	reload_shaders_callback(nullptr),
+	binding_point_layout_qualifier_support(false)
 {
 	current_index_type = 0;
 	current_bound_prog = NULL;
@@ -2344,10 +2345,42 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		if(use_bindless_textures)
 			preprocessor_defines += "#extension GL_ARB_bindless_texture : require\n";
 
+#if defined(OSX) || defined(EMSCRIPTEN)
+		this->binding_point_layout_qualifier_support = false;
+#else
+		this->binding_point_layout_qualifier_support = gl3wIsSupported(4, 2); // See https://wikis.khronos.org/opengl/Layout_Qualifier_(GLSL)#Binding_points
+#endif
+		if(this->binding_point_layout_qualifier_support)
+			preprocessor_defines += 
+				"#define UBO_LAYOUT(n)     layout(std140, binding = n)\n"
+				"#define SSBO_LAYOUT(n)    layout(std430, binding = n)\n"
+				"#define SAMPLER_LAYOUT(n) layout(binding = n)\n";
+		else
+			preprocessor_defines += 
+				"#define UBO_LAYOUT(n)     layout(std140)\n"
+				"#define SSBO_LAYOUT(n)    layout(std430)\n"
+				"#define SAMPLER_LAYOUT(n) \n";
+
+		preprocessor_defines += "#define PHONG_UBO_BINDING_POINT_INDEX                    "; preprocessor_defines += toString(PHONG_UBO_BINDING_POINT_INDEX)                     + "\n";
+		preprocessor_defines += "#define SHARED_VERT_UBO_BINDING_POINT_INDEX              "; preprocessor_defines += toString(SHARED_VERT_UBO_BINDING_POINT_INDEX)               + "\n";
+		preprocessor_defines += "#define PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX          "; preprocessor_defines += toString(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX)           + "\n";
+		preprocessor_defines += "#define DEPTH_UNIFORM_UBO_BINDING_POINT_INDEX            "; preprocessor_defines += toString(DEPTH_UNIFORM_UBO_BINDING_POINT_INDEX)             + "\n";
+		preprocessor_defines += "#define MATERIAL_COMMON_UBO_BINDING_POINT_INDEX          "; preprocessor_defines += toString(MATERIAL_COMMON_UBO_BINDING_POINT_INDEX)           + "\n";
+
+		preprocessor_defines += "#define JOINT_MATRICES_UBO_BINDING_POINT_INDEX           "; preprocessor_defines += toString(JOINT_MATRICES_UBO_BINDING_POINT_INDEX)            + "\n";
+		preprocessor_defines += "#define OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX "; preprocessor_defines += toString(OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX)  + "\n";
+		preprocessor_defines += "#define FOG_SETTINGS_UBO_BINDING_POINT_INDEX             "; preprocessor_defines += toString(FOG_SETTINGS_UBO_BINDING_POINT_INDEX)              + "\n";
+		preprocessor_defines += "#define CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX           "; preprocessor_defines += toString(CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX)            + "\n";
+
+		preprocessor_defines += "#define PHONG_DATA_SSBO_BINDING_POINT_INDEX "; preprocessor_defines += toString(PHONG_DATA_SSBO_BINDING_POINT_INDEX) + "\n";
+
+
 		int use_glsl_version = 330;
 #if !defined(OSX) && !defined(EMSCRIPTEN)
 		if(gl3wIsSupported(4, 3))
 			use_glsl_version = 430; // 4.30 is required for SSBO
+		else if(gl3wIsSupported(4, 2))
+			use_glsl_version = 420;
 		// Not entirely sure which GLSL version the GL_ARB_bindless_texture extension requires, it seems to be 4.0.0 though. (https://www.khronos.org/registry/OpenGL/extensions/ARB/ARB_bindless_texture.txt)
 
 		// gl_DrawID requires GLSL 4.60 or ARB_shader_draw_parameters (https://www.khronos.org/opengl/wiki/Built-in_Variable_(GLSL))
@@ -2943,7 +2976,8 @@ void OpenGLEngine::buildPrograms()
 		addProgram(outline_prog_no_skinning);
 		getUniformLocations(outline_prog_no_skinning); // Make sure any unused uniforms have their locations set to -1.
 
-		bindUniformBlockToProgram(outline_prog_no_skinning, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+			bindUniformBlockToProgram(outline_prog_no_skinning, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(outline_prog_no_skinning);
 
 		outline_prog_no_skinning->is_outline = true;
@@ -2964,9 +2998,13 @@ void OpenGLEngine::buildPrograms()
 		addProgram(outline_prog_with_skinning);
 		getUniformLocations(outline_prog_with_skinning); // Make sure any unused uniforms have their locations set to -1.
 
-		bindUniformBlockToProgram(outline_prog_with_skinning, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(outline_prog_with_skinning);
-		bindUniformBlockToProgram(outline_prog_with_skinning, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(outline_prog_with_skinning, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(outline_prog_with_skinning, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		}
 
 		outline_prog_with_skinning->is_outline = true;
 		outline_prog_with_skinning->uses_skinning = true;
@@ -3057,7 +3095,8 @@ void OpenGLEngine::buildPrograms()
 			dof_blur_focus_distance_location = dof_blur_prog->getUniformLocation("focus_distance");
 			assert(dof_blur_focus_distance_location >= 0);
 
-			bindUniformBlockToProgram(dof_blur_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(dof_blur_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
 		}
 
 		buildFogPostProcessProg();
@@ -3236,7 +3275,8 @@ OpenGLProgramRef OpenGLEngine::buildEnvProgram()
 	getUniformLocations(new_env_prog);
 	setStandardTextureUnitUniformsForProgram(*new_env_prog);
 
-	bindUniformBlockToProgram(new_env_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+		bindUniformBlockToProgram(new_env_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
 
 	return new_env_prog;
 }
@@ -3315,8 +3355,11 @@ void OpenGLEngine::buildFogPostProcessProg()
 
 	fog_post_depth_tex_loc = fog_post_prog->getUniformLocation("depth_tex");   assert(fog_post_depth_tex_loc >= 0);
 
-	bindUniformBlockToProgram(fog_post_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(fog_post_prog, "FogSettings",	           FOG_SETTINGS_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(fog_post_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(fog_post_prog, "FogSettings",	           FOG_SETTINGS_UBO_BINDING_POINT_INDEX);
+	}
 }
 
 
@@ -3342,8 +3385,11 @@ void OpenGLEngine::buildVolumetricCloudProgs()
 
 		checkUniformBlockSize(cloud_prog, "CloudSettings", sizeof(CloudGPUSettings));
 
-		bindUniformBlockToProgram(cloud_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-		bindUniformBlockToProgram(cloud_prog, "CloudSettings",          CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(cloud_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(cloud_prog, "CloudSettings",          CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+		}
 	}
 
 	{
@@ -3366,8 +3412,11 @@ void OpenGLEngine::buildVolumetricCloudProgs()
 		cloud_env_shape_tex_loc  = cloud_env_prog->getUniformLocation("cloud_shape_tex");   assert(cloud_env_shape_tex_loc  >= 0);
 		cloud_env_detail_tex_loc = cloud_env_prog->getUniformLocation("cloud_detail_tex");  assert(cloud_env_detail_tex_loc >= 0);
 
-		bindUniformBlockToProgram(cloud_env_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-		bindUniformBlockToProgram(cloud_env_prog, "CloudSettings",          CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(cloud_env_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(cloud_env_prog, "CloudSettings",          CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+		}
 	}
 
 	{
@@ -3387,7 +3436,8 @@ void OpenGLEngine::buildVolumetricCloudProgs()
 		cloud_composite_depth_tex_loc = cloud_composite_prog->getUniformLocation("depth_tex");      assert(cloud_composite_depth_tex_loc >= 0);
 		cloud_composite_cloud_tex_loc = cloud_composite_prog->getUniformLocation("cloud_texture");  assert(cloud_composite_cloud_tex_loc >= 0);
 
-		bindUniformBlockToProgram(cloud_composite_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+			bindUniformBlockToProgram(cloud_composite_prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
 	}
 }
 
@@ -3410,8 +3460,11 @@ OpenGLProgramRef OpenGLEngine::buildAuroraProgram()
 
 	checkUniformBlockSize(prog, "MaterialCommonUniforms",	sizeof(MaterialCommonUniforms));
 
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 
 	return prog;
 }
@@ -3458,8 +3511,11 @@ OpenGLProgramRef OpenGLEngine::buildComputeSSAOProg()
 	compute_ssao_depth_tex_location = prog->getUniformLocation("depth_tex");
 	compute_ssao_num_steps_location = prog->getUniformLocation("num_steps");
 
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 
 	return prog;
 }
@@ -3480,8 +3536,11 @@ OpenGLProgramRef OpenGLEngine::buildBlurSSAOProg()
 	addProgram(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
 
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 
 	blur_ssao_depth_normal_tex_location = prog->getUniformLocation("depth_normal_tex");
 
@@ -3613,11 +3672,15 @@ void OpenGLEngine::doPostBuildForPhongProgram(OpenGLProgramRef phong_prog)
 		// printFieldOffsets(phong_prog, "PhongUniforms");
 		checkUniformBlockSize(phong_prog, "PhongUniforms",				sizeof(PhongUniforms));
 
-		bindUniformBlockToProgram(phong_prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(phong_prog);
 
-		if(phong_prog->uses_skinning)
-			bindUniformBlockToProgram(phong_prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(phong_prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
+	
+			if(phong_prog->uses_skinning)
+				bindUniformBlockToProgram(phong_prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 	else
 	{
@@ -3628,14 +3691,20 @@ void OpenGLEngine::doPostBuildForPhongProgram(OpenGLProgramRef phong_prog)
 		if(use_multi_draw_indirect)
 			bindShaderStorageBlockToProgram(phong_prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
 		else
-			bindUniformBlockToProgram(phong_prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		{
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(phong_prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 
 	checkUniformBlockSize(phong_prog, "MaterialCommonUniforms",	sizeof(MaterialCommonUniforms));
 	checkUniformBlockSize(phong_prog, "SharedVertUniforms",		sizeof(SharedVertUniforms));
 
-	bindUniformBlockToProgram(phong_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(phong_prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(phong_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(phong_prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 		
 	if(light_buffer.nonNull())
 		bindShaderStorageBlockToProgram(phong_prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
@@ -3699,11 +3768,15 @@ void OpenGLEngine::doPostBuildForTransparentProgram(OpenGLProgramRef prog)
 	{
 		checkUniformBlockSize(prog, "PhongUniforms",				sizeof(PhongUniforms));
 
-		bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(prog);
 
-		if(prog->uses_skinning)
-			bindUniformBlockToProgram(prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
+		
+			if(prog->uses_skinning)
+				bindUniformBlockToProgram(prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 	else
 	{
@@ -3713,11 +3786,17 @@ void OpenGLEngine::doPostBuildForTransparentProgram(OpenGLProgramRef prog)
 		if(use_multi_draw_indirect)
 			bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
 		else
-			bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		{
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 
 	if(light_buffer.nonNull())
 		bindShaderStorageBlockToProgram(prog, "LightDataStorage",	LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
@@ -3790,7 +3869,8 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 			(glGetUniformBlockIndex(prog->program, "CloudSettings") != GL_INVALID_INDEX))
 		{
 			checkUniformBlockSize(prog, "CloudSettings", sizeof(CloudGPUSettings));
-			bindUniformBlockToProgram(prog, "CloudSettings", CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(prog, "CloudSettings", CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
 		}
 
 		// Check we got the size of our uniform blocks on the CPU side correct.
@@ -3798,7 +3878,8 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 		{
 			checkUniformBlockSize(prog, "PhongUniforms",				sizeof(PhongUniforms));
 
-			bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
 			bindPerObjectVertDataToProgram(prog);
 		}
 		else
@@ -3809,11 +3890,17 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 			if(use_multi_draw_indirect)
 				bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
 			else
-				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+			{
+				if(!binding_point_layout_qualifier_support)
+					bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+			}
 		}
 
-		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+		}
 
 		//if(light_buffer.nonNull())
 		//	bindShaderStorageBlockToProgram(prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
@@ -3856,10 +3943,12 @@ OpenGLProgramRef OpenGLEngine::getImposterProgram(const ProgramKey& key) // Thro
 		getUniformLocations(prog);
 		setStandardTextureUnitUniformsForProgram(*prog);
 
-		bindUniformBlockToProgram(prog, "PhongUniforms",				PHONG_UBO_BINDING_POINT_INDEX);
-
-		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(prog, "PhongUniforms",				PHONG_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+			bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+		}
 		bindPerObjectVertDataToProgram(prog);
 
 		if(PRINT_PROG_BUILD_TIMES) conPrint("Built imposter program.  Elapsed: " + timer.elapsedStringMSWIthNSigFigs(3) + ", key " + key.description());
@@ -3941,19 +4030,26 @@ void OpenGLEngine::doPostBuildForDepthDrawProgram(OpenGLProgramRef prog)
 
 	getUniformLocations(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
-
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
 
 	if(!use_ob_and_mat_data_gpu_resident)
 	{
 		checkUniformBlockSize(prog, "DepthUniforms",				sizeof(DepthUniforms)); // Check we got the size of our uniform blocks on the CPU side correct.
 
-		bindUniformBlockToProgram(prog, "DepthUniforms",			DEPTH_UNIFORM_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(prog);
 
-		if(prog->uses_skinning)
-			bindUniformBlockToProgram(prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindUniformBlockToProgram(prog, "DepthUniforms",			DEPTH_UNIFORM_UBO_BINDING_POINT_INDEX);
+
+			if(prog->uses_skinning)
+				bindUniformBlockToProgram(prog, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 	else
 	{
@@ -3963,7 +4059,10 @@ void OpenGLEngine::doPostBuildForDepthDrawProgram(OpenGLProgramRef prog)
 		if(use_multi_draw_indirect)
 			bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
 		else
-			bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		{
+			if(!binding_point_layout_qualifier_support)
+				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		}
 	}
 }
 
@@ -4573,18 +4672,6 @@ void OpenGLEngine::assignShaderProgToMaterial(OpenGLMaterial& material, bool use
 			material.draw_into_depth_buffer = true;
 		}
 	}
-
-	// Alloc buffer for material
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-	if(material.shader_prog->uses_phong_uniforms)
-	{
-		if(material.uniform_buf_ob.isNull())
-		{
-			material.uniform_buf_ob = new UniformBufOb();
-			material.uniform_buf_ob->allocate(sizeof(PhongUniforms));
-		}
-	}
-#endif
 }
 
 
@@ -4638,13 +4725,15 @@ void OpenGLEngine::bindPerObjectVertDataToProgram(OpenGLProgramRef prog)
 	}
 #endif
 	checkUniformBlockSize(prog, "PerObjectVertUniforms", sizeof(PerObjectVertUniforms)); // Check we got the size of our uniform block on the CPU side correct.
-	bindUniformBlockToProgram(prog, "PerObjectVertUniforms", PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+		bindUniformBlockToProgram(prog, "PerObjectVertUniforms", PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX);
 }
 
 
 void OpenGLEngine::bindCommonVertUniformBlocksToProgram(const Reference<OpenGLProgram>& prog)
 {
-	bindUniformBlockToProgram(prog, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
 	bindPerObjectVertDataToProgram(prog);
 }
 
@@ -4815,20 +4904,6 @@ void OpenGLEngine::buildObjectData(const Reference<GLObject>& object)
 				object->joint_matrices_block = block;
 			}
 		}
-	}
-	else
-	{
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-		for(size_t i=0; i<object->materials.size(); ++i)
-		{
-			if(object->materials[i].uniform_buf_ob.nonNull())
-			{
-				PhongUniforms uniforms;
-				setUniformsForPhongProg(object->materials[i], *object->mesh_data, uniforms);
-				object->materials[i].uniform_buf_ob->updateData(0, &uniforms, sizeof(PhongUniforms));
-			}
-		}
-#endif
 	}
 
 	// Compute world space AABB of object etc.
@@ -5201,17 +5276,6 @@ void OpenGLEngine::updateMaterialDataOnGPU(const GLObject& ob, size_t mat_index)
 			phong_buffer->updateData(/*dest offset=*/ob.materials[mat_index].material_data_index * sizeof(PhongUniforms), /*src data=*/&uniforms, /*src size=*/sizeof(PhongUniforms));
 		}
 	}
-	else
-	{
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-		if(ob.materials[mat_index].uniform_buf_ob.nonNull())
-		{
-			PhongUniforms uniforms;
-			setUniformsForPhongProg(ob.materials[mat_index], *ob.mesh_data, uniforms);
-			ob.materials[mat_index].uniform_buf_ob->updateData(0, &uniforms, sizeof(PhongUniforms));
-		}
-#endif
-	}
 }
 
 
@@ -5565,15 +5629,6 @@ void OpenGLEngine::materialTextureChanged(GLObject& ob, OpenGLMaterial& mat)
 
 		rebuildObjectDepthDrawBatches(ob);
 		rebuildDenormalisedDrawData(ob);
-
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-		if(mat.uniform_buf_ob.nonNull())
-		{
-			PhongUniforms uniforms;
-			setUniformsForPhongProg(mat, *ob.mesh_data, uniforms);
-			mat.uniform_buf_ob->updateData(0, &uniforms, sizeof(PhongUniforms));
-		}
-#endif
 	}
 }
 
@@ -7315,7 +7370,8 @@ OpenGLProgramRef OpenGLEngine::buildProbeCaptureEnvProgram()
 	getUniformLocations(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
 
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
 
 	return prog;
 }
@@ -7369,7 +7425,8 @@ void OpenGLEngine::doPostBuildForParticleDrawProgram(OpenGLProgramRef prog)
 {
 	getUniformLocations(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
-	bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	if(!binding_point_layout_qualifier_support)
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
 }
 
 
@@ -13631,12 +13688,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 	}
 	else if(shader_prog->uses_phong_uniforms)
 	{
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-
-		glBindBufferBase(GL_UNIFORM_BUFFER, /*binding point=*/PHONG_UBO_BINDING_POINT_INDEX, opengl_mat.uniform_buf_ob->handle);
-
-#else
-
 		PhongUniforms uniforms;
 		std::memset(&uniforms, 0, sizeof(PhongUniforms)); // So padding is zeroed, for the comparison in updatePhongUniformBuf()
 		setUniformsForPhongProg(opengl_mat, mesh_data, uniforms);
@@ -13656,7 +13707,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 		updatePhongUniformBuf(uniforms);
 	#endif
 
-#endif
 		if(!use_bindless_textures)
 			bindTexturesForPhongProg(opengl_mat);
 	}
@@ -13941,12 +13991,6 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 				//assert(batch.material_data_or_mat_index == ob.getUsedBatches()[batch_index].material_index);
 				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index]; // This is the non-MDI case, so material_data_or_mat_index is the index into ob.materials
 
-#if UNIFORM_BUF_PER_MAT_SUPPORT
-	
-				glBindBufferBase(GL_UNIFORM_BUFFER, /*binding point=*/PHONG_UBO_BINDING_POINT_INDEX, opengl_mat.uniform_buf_ob->handle);
-
-#else
-
 				PhongUniforms uniforms;
 				std::memset(&uniforms, 0, sizeof(PhongUniforms)); // So padding is zeroed, for the comparison in updatePhongUniformBuf()
 				setUniformsForPhongProg(opengl_mat, *ob.mesh_data, uniforms);
@@ -13965,7 +14009,6 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 				updatePhongUniformBuf(uniforms);
 			#endif
 
-#endif
 				if(!use_bindless_textures)
 					bindTexturesForPhongProg(opengl_mat);
 			}

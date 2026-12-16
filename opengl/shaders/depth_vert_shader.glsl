@@ -60,7 +60,7 @@ layout (std430) readonly buffer JointMatricesStorage
 	};
 #else // else if !USE_MULTIDRAW_ELEMENTS_INDIRECT
 	// If not using MDEI, the object and mat indices are passed to the shader in this uniform.
-	layout (std140) uniform ObJointAndMatIndices
+	UBO_LAYOUT(OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX) uniform ObJointAndMatIndices
 	{
 		ObJointAndMatIndicesStruct ob_joint_and_mat_indices;
 	};
@@ -78,14 +78,14 @@ layout(std430) readonly buffer PerObjectVertUniforms
 uniform int per_ob_data_index;
 #define per_object_data per_object_data_array[per_ob_data_index]
 #else
-layout (std140) uniform PerObjectVertUniforms
+UBO_LAYOUT(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX) uniform PerObjectVertUniforms
 {
 	PerObjectVertUniformsStruct per_object_data;
 };
 #endif
 
 #if SKINNING
-layout (std140) uniform JointMatrixUniforms
+UBO_LAYOUT(JOINT_MATRICES_UBO_BINDING_POINT_INDEX) uniform JointMatrixUniforms
 {
 	mat4 joint_matrix[256];
 };

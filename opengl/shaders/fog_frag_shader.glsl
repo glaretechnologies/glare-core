@@ -1,7 +1,7 @@
 
 
 // Should match FogGPUSettings struct in OpenGLEngine.h
-layout (std140) uniform FogSettings
+UBO_LAYOUT(FOG_SETTINGS_UBO_BINDING_POINT_INDEX) uniform FogSettings
 {
 	float layer_0_A;
 	float layer_0_B;

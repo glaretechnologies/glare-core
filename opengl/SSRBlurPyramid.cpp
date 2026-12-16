@@ -80,7 +80,8 @@ void SSRBlurPyramid::build(OpenGLEngine& engine, int material_common_uniforms_bi
 		);
 		OpenGLEngine::getUniformLocations(prog);
 		engine.addProgram(prog);
-		bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
+		if(!engine.binding_point_layout_qualifier_support)
+			bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
 
 		DownProg& down = down_progs[i];
 		down.prog = prog;
@@ -100,7 +101,8 @@ void SSRBlurPyramid::build(OpenGLEngine& engine, int material_common_uniforms_bi
 		);
 		OpenGLEngine::getUniformLocations(prog);
 		engine.addProgram(prog);
-		bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
+		if(!engine.binding_point_layout_qualifier_support)
+			bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
 
 		up_prog = prog;
 		up_own_stream_tex_location   = prog->getUniformLocation("own_stream_tex");
@@ -119,7 +121,8 @@ void SSRBlurPyramid::build(OpenGLEngine& engine, int material_common_uniforms_bi
 		);
 		OpenGLEngine::getUniformLocations(prog);
 		engine.addProgram(prog);
-		bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
+		if(!engine.binding_point_layout_qualifier_support)
+			bindUniformBlockIfUsed(*prog, "MaterialCommonUniforms", material_common_uniforms_binding_point);
 
 		final_up_prog = prog;
 		final_up_own_stream_tex_location = prog->getUniformLocation("own_stream_tex");

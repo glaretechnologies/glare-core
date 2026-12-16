@@ -1,7 +1,7 @@
 
 // Data that is shared between all objects, and is updated once per frame.
 // Should be the same as SharedVertUniforms in OpenGLEngine.h
-layout (std140) uniform SharedVertUniforms
+UBO_LAYOUT(SHARED_VERT_UBO_BINDING_POINT_INDEX) uniform SharedVertUniforms
 {
 	mat4 proj_matrix; // same for all objects
 	mat4 view_matrix; // World space to camera space matrix.  Same for all objects.

@@ -19,7 +19,7 @@ uniform sampler2D blue_noise_tex;
 uniform sampler2D fbm_tex;
 
 
-layout (std140) uniform PhongUniforms
+UBO_LAYOUT(PHONG_UBO_BINDING_POINT_INDEX) uniform PhongUniforms
 {
 	MaterialData matdata;
 };

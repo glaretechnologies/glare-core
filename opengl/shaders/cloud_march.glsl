@@ -11,7 +11,7 @@ Copyright Glare Technologies Limited 2026 -
 
 
 // Should match CloudGPUSettings struct in OpenGLEngine.h
-layout (std140) uniform CloudSettings
+UBO_LAYOUT(CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX) uniform CloudSettings
 {
 	float bottom_z;			// Altitude of the base of the cloud layer (m).
 	float top_z;			// Altitude of the top of the cloud layer (m).

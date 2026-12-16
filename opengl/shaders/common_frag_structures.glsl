@@ -2,7 +2,7 @@
 
 // Data that is shared between all objects, and is updated once per frame.
 // Should be the same layout as in OpenGLEngine.h
-layout (std140) uniform MaterialCommonUniforms
+UBO_LAYOUT(MATERIAL_COMMON_UBO_BINDING_POINT_INDEX) uniform MaterialCommonUniforms
 {
 	highp mat4 frag_view_matrix; // World space to camera space matrix (highp for world-space translation)
 	vec4 sundir_cs; // Dir to sun.
