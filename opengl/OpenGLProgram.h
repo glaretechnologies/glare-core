@@ -58,6 +58,8 @@ struct UniformLocations
 
 	int num_blob_positions_location;
 	int blob_positions_location;
+
+	int env_proj_matrix_location;
 };
 
 
@@ -266,7 +268,6 @@ public:
 	int model_matrix_loc;
 	int view_matrix_loc;
 	int proj_matrix_loc;
-	int normal_matrix_loc;
 	int joint_matrix_loc;
 
 	int time_loc;
@@ -287,7 +288,6 @@ public:
 	bool is_depth_draw;
 	bool depth_draw_samples_diffuse_tex; // Does the depth fragment shader sample DIFFUSE_TEX? Must match depth_frag_shader.glsl
 	bool depth_draw_reads_depth_uniforms; // Does the depth fragment shader read anything from DepthUniforms?
-	bool is_outline;
 	bool supports_gpu_resident; // Can the shader read from per_object_data[] array and material_data[] arrays resident on the GPU?
 	bool uses_vert_uniform_buf_obs; // Does the vertex shader use a PerObjectVertUniforms uniform block?
 	bool uses_skinning;

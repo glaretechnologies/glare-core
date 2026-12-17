@@ -10,9 +10,26 @@ precision highp float; // Override the engine's default "precision mediump float
 in vec3 position_in; // Local quad corner, in [-1, 1] x [-1, 1], z = 0.  Scaled and oriented per splat below.
 in uint splat_index_in; // Per-instance index into albedo_texture, reordered each frame by the depth sort.
 
-uniform mat4 model_matrix;
-uniform mat4 view_matrix;
-uniform mat4 proj_matrix;
+#if OB_DATA_GPU_RESIDENT
+
+	// The data for all objects is in an SSBO, and per_ob_data_index, which is set for each object drawn, selects the data for this object.
+	SSBO_LAYOUT(PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PerObjectVertUniforms
+	{
+		PerObjectVertUniformsStruct per_object_data_array[];
+	};
+	uniform int per_ob_data_index;
+	#define per_object_data per_object_data_array[per_ob_data_index]
+
+#else // else if !OB_DATA_GPU_RESIDENT:
+
+	UBO_LAYOUT(PER_OBJECT_VERT_UBO_BINDING_POINT_INDEX) uniform PerObjectVertUniforms
+	{
+		PerObjectVertUniformsStruct per_object_data;
+	};
+
+#endif
+
+// view_matrix and proj_matrix are in SharedVertUniforms.
 
 uniform sampler2D albedo_texture; // Packed splat data, 4 RGBA32F texels per splat - see packSplatTexels() in GaussianSplatRenderer.cpp.
 uniform vec2 viewport_dims_px;
@@ -44,7 +61,7 @@ void main()
 	vec4 rot    = vec4(t1.z, t1.w, t2.x, t2.y); // (x, y, z, w)
 	frag_colour = vec4(t2.z, t2.w, t3.x, t3.y); // (r, g, b, opacity)
 
-	vec4 pos_vs = view_matrix * (model_matrix * vec4(pos_os, 1.0));
+	vec4 pos_vs = view_matrix * (per_object_data.model_matrix * vec4(pos_os, 1.0));
 
 	// Note that the view_matrix the engine sends is in the standard OpenGL camera-space convention (x = right, y = up,
 	// -z = forwards), not the engine's own raw (y = forwards, z = up) convention: OpenGLEngine builds it as
@@ -74,7 +91,7 @@ void main()
 
 	// Transform to camera space.  This assumes model_matrix has no non-uniform scale or shear; non-uniform scaling would
 	// need the inverse transpose here instead.
-	mat3 W = mat3(view_matrix * model_matrix);
+	mat3 W = mat3(view_matrix * per_object_data.model_matrix);
 	mat3 cov_vs = W * cov_os * transpose(W);
 
 	// Project the 3D covariance to a 2D screen-space covariance via the projection's Jacobian, evaluated at this splat's

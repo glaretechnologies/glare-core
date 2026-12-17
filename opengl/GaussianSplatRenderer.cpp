@@ -357,6 +357,7 @@ void GaussianSplatRenderer::buildShadersIfNeeded()
 	const std::string shader_dir           = opengl_engine->getShadersDir();
 	const std::string version_directive    = opengl_engine->getVersionDirective();
 	const std::string preprocessor_defines = opengl_engine->getPreprocessorDefines();
+	const std::string preprocessor_defines_vert = opengl_engine->getPreprocessorDefinesWithCommonVertStructs();
 
 	{
 		OpenGLProgramExtraArgs extra_args;
@@ -364,14 +365,18 @@ void GaussianSplatRenderer::buildShadersIfNeeded()
 
 		shader_prog = new OpenGLProgram(
 			"gaussian splat prog",
-			new OpenGLShader(shader_dir + "/gaussian_splat_vert_shader.glsl", version_directive, preprocessor_defines, GL_VERTEX_SHADER),
+			new OpenGLShader(shader_dir + "/gaussian_splat_vert_shader.glsl", version_directive, preprocessor_defines_vert, GL_VERTEX_SHADER),
 			new OpenGLShader(shader_dir + "/gaussian_splat_frag_shader.glsl", version_directive, preprocessor_defines, GL_FRAGMENT_SHADER),
 			opengl_engine->getAndIncrNextProgramIndex(),
 			/*wait_for_build_to_complete=*/!opengl_engine->parallel_shader_compile_support,
 			extra_args
 		);
 	}
+	// If the program is still building, OpenGLEngine::finishBuildingProg() will bind the common vert uniform blocks when it has finished.
+	shader_prog->uses_vert_uniform_buf_obs = true;
 	opengl_engine->addProgram(shader_prog);
+	if(shader_prog->isBuilt())
+		opengl_engine->bindCommonVertUniformBlocksToProgram(shader_prog);
 
 	shader_prog->appendUserUniformInfo(UserUniformInfo::UniformType_Vec2, "viewport_dims_px");
 	shader_prog->appendUserUniformInfo(UserUniformInfo::UniformType_Vec2, "focal_len_px");

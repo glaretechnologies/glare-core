@@ -36,7 +36,7 @@ static const std::string getLog(GLuint program)
 
 
 UniformLocations::UniformLocations() 
-:	caustic_tex_location(-1), snow_ice_normal_map_location(-1)
+:	caustic_tex_location(-1), snow_ice_normal_map_location(-1), env_proj_matrix_location(-1)
 {}
 
 
@@ -48,7 +48,6 @@ OpenGLProgram::OpenGLProgram(const std::string& prog_name_, const Reference<Open
 	model_matrix_loc(-1),
 	view_matrix_loc(-1),
 	proj_matrix_loc(-1),
-	normal_matrix_loc(-1),
 	joint_matrix_loc(-1),
 	time_loc(-1),
 	colour_loc(-1),
@@ -59,7 +58,6 @@ OpenGLProgram::OpenGLProgram(const std::string& prog_name_, const Reference<Open
 	is_depth_draw(false),
 	depth_draw_samples_diffuse_tex(false),
 	depth_draw_reads_depth_uniforms(true),
-	is_outline(false),
 	uses_vert_uniform_buf_obs(false),
 	program_index(program_index_),
 	supports_gpu_resident(false),
@@ -206,7 +204,6 @@ void OpenGLProgram::forceFinishLinkAndDoPostLinkCode()
 	model_matrix_loc   = glGetUniformLocation(program, "model_matrix");
 	view_matrix_loc    = glGetUniformLocation(program, "view_matrix");
 	proj_matrix_loc    = glGetUniformLocation(program, "proj_matrix");
-	normal_matrix_loc  = glGetUniformLocation(program, "normal_matrix");
 	joint_matrix_loc   = glGetUniformLocation(program, "joint_matrix");
 					   
 	time_loc           = glGetUniformLocation(program, "time");

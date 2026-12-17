@@ -1529,6 +1529,9 @@ void OpenGLEngine::setEnvMapTransform(const Matrix3f& transform)
 {
 	this->current_scene->env_ob->ob_to_world_matrix = Matrix4f(transform, Vec3f(0.f));
 	this->current_scene->env_ob->ob_to_world_matrix.getUpperLeftInverseTranspose(/*inverse trans out=*/this->current_scene->env_ob->ob_to_world_normal_matrix);
+
+	if(this->current_scene->env_ob->per_ob_vert_data_index >= 0) // If the env object has a per-object data spot (allocated in setEnvMat()):
+		updateObjectDataOnGPU(*this->current_scene->env_ob);
 }
 
 
@@ -1537,6 +1540,14 @@ void OpenGLEngine::setEnvMat(const OpenGLMaterial& env_mat_)
 	this->current_scene->env_ob->materials[0] = env_mat_;
 	if(this->current_scene->env_ob->materials[0].shader_prog.isNull())
 		this->current_scene->env_ob->materials[0].shader_prog = env_prog;
+
+	// The env object isn't added with addObject(), so allocate its per-object data spot here, if not done already.  Freed in removeScene().
+	if(ob_data_gpu_resident && (this->current_scene->env_ob->per_ob_vert_data_index < 0))
+	{
+		this->current_scene->env_ob->per_ob_vert_data_index = allocPerObVertDataBufferSpot();
+		updateObjectDataOnGPU(*this->current_scene->env_ob);
+	}
+
 	this->current_scene->env_ob->materials[0].uniform_flags = computeUniformFlagsForMat(this->current_scene->env_ob->materials[0], *this->current_scene->env_ob->mesh_data);
 
 	rebuildDenormalisedDrawData(*this->current_scene->env_ob);
@@ -1608,6 +1619,7 @@ void OpenGLEngine::getUniformLocations(Reference<OpenGLProgram>& prog)
 	prog->uniform_locations.combined_array_tex_location		= prog->getUniformLocation("combined_array_tex");
 	prog->uniform_locations.cosine_env_tex_location			= prog->getUniformLocation("cosine_env_tex");
 	prog->uniform_locations.probe_irradiance_tex_location	= prog->getUniformLocation("probe_irradiance_tex");
+	prog->uniform_locations.env_proj_matrix_location		= prog->getUniformLocation("env_proj_matrix");
 
 	prog->uniform_locations.specular_env_tex_location		= prog->getUniformLocation("specular_env_tex");
 	prog->uniform_locations.lightmap_tex_location			= prog->getUniformLocation("lightmap_tex");
@@ -2995,7 +3007,6 @@ void OpenGLEngine::buildPrograms()
 			bindUniformBlockToProgram(outline_prog_no_skinning, "SharedVertUniforms",		SHARED_VERT_UBO_BINDING_POINT_INDEX);
 		bindPerObjectVertDataToProgram(outline_prog_no_skinning);
 
-		outline_prog_no_skinning->is_outline = true;
 		outline_prog_no_skinning->uses_vert_uniform_buf_obs = true;
 	}
 
@@ -3021,7 +3032,6 @@ void OpenGLEngine::buildPrograms()
 			bindUniformBlockToProgram(outline_prog_with_skinning, "JointMatrixUniforms",	JOINT_MATRICES_UBO_BINDING_POINT_INDEX);
 		}
 
-		outline_prog_with_skinning->is_outline = true;
 		outline_prog_with_skinning->uses_skinning = true;
 		outline_prog_with_skinning->uses_vert_uniform_buf_obs = true;
 	}
@@ -3285,16 +3295,18 @@ OpenGLProgramRef OpenGLEngine::buildEnvProgram()
 
 	OpenGLProgramRef new_env_prog = new OpenGLProgram(
 		"env",
-		new OpenGLShader(shaders_dir + "/env_vert_shader.glsl", version_directive, key_defs + preprocessor_defines, GL_VERTEX_SHADER),
+		new OpenGLShader(shaders_dir + "/env_vert_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_vert_structs, GL_VERTEX_SHADER),
 		new OpenGLShader(shaders_dir + "/env_frag_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_frag_structs, GL_FRAGMENT_SHADER),
 		getAndIncrNextProgramIndex(),
 		/*wait for build to complete=*/true
 	);
 	addProgram(new_env_prog);
 	new_env_prog->uses_phong_uniforms = true;
+	new_env_prog->uses_vert_uniform_buf_obs = true;
 
 	getUniformLocations(new_env_prog);
 	setStandardTextureUnitUniformsForProgram(*new_env_prog);
+	bindCommonVertUniformBlocksToProgram(new_env_prog);
 
 	checkUniformBlockSize(new_env_prog, "PhongUniforms", sizeof(PhongUniforms));
 
@@ -7395,16 +7407,18 @@ OpenGLProgramRef OpenGLEngine::buildProbeCaptureEnvProgram()
 
 	OpenGLProgramRef prog = new OpenGLProgram(
 		"probe_capture_env",
-		new OpenGLShader(shaders_dir + "/env_vert_shader.glsl", version_directive, key_defs + preprocessor_defines + no_sun_defs, GL_VERTEX_SHADER),
+		new OpenGLShader(shaders_dir + "/env_vert_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_vert_structs + no_sun_defs, GL_VERTEX_SHADER),
 		new OpenGLShader(shaders_dir + "/env_frag_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_frag_structs + no_sun_defs, GL_FRAGMENT_SHADER),
 		getAndIncrNextProgramIndex(),
 		/*wait for build to complete=*/true
 	);
 	addProgram(prog);
 	prog->uses_phong_uniforms = true;
+	prog->uses_vert_uniform_buf_obs = true;
 
 	getUniformLocations(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
+	bindCommonVertUniformBlocksToProgram(prog);
 
 	checkUniformBlockSize(prog, "PhongUniforms", sizeof(PhongUniforms));
 
@@ -7808,10 +7822,8 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 
 		const Matrix4f face_view_matrix = IrradianceProbes::getCaptureFaceViewMatrix(face, probe_pos);
 
-		// The object vertex shaders take view_matrix and proj_matrix from SharedVertUniforms, not from per-program
-		// uniforms - see phong_vert_shader.glsl:220 - so this block has to be rewritten per face too.  (The env
-		// sphere is the exception: env_vert_shader.glsl declares them as plain uniforms, which is why the sky was
-		// correct per face while geometry was not.)
+		// The object vertex shaders, and env_vert_shader.glsl, take view_matrix from SharedVertUniforms, not from per-program
+		// uniforms, so this block has to be rewritten per face too.
 		{
 			SharedVertUniforms vert_uniforms;
 			vert_uniforms.proj_matrix = proj_matrix;
@@ -10571,11 +10583,6 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 			ZoneScopedN("Draw env"); // Tracy profiler
 			assertCurrentProgramIsZero();
 
-			Matrix4f world_to_camera_space_no_translation = view_matrix;
-			world_to_camera_space_no_translation.e[12] = 0;
-			world_to_camera_space_no_translation.e[13] = 0;
-			world_to_camera_space_no_translation.e[14] = 0;
-
 			glDepthMask(GL_FALSE); // Disable writing to depth buffer.
 			// env_vert_shader.glsl sets skybox depth to the exact far plane (0 in reverse-Z, 1 in normal-Z), which equals the cleared depth buffer value.
 			// Use GEQUAL/LEQUAL so cleared sky pixels pass while opaque geometry fails and is rejected by Early-Z (strict GREATER/LESS would reject all sky pixels).
@@ -10593,7 +10600,10 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 
 			const bool program_changed = checkUseProgram(current_scene->env_ob->materials[0].shader_prog.ptr());
 			if(program_changed)
-				setSharedUniformsForProg(*current_scene->env_ob->materials[0].shader_prog, world_to_camera_space_no_translation, use_proj_mat);
+				setSharedUniformsForProg(*current_scene->env_ob->materials[0].shader_prog, view_matrix, use_proj_mat);
+
+			// env_vert_shader.glsl takes view_matrix from SharedVertUniforms, but takes its projection matrix from env_proj_matrix, as it differs with an orthographic camera.
+			glUniformMatrix4fv(current_scene->env_ob->materials[0].shader_prog->uniform_locations.env_proj_matrix_location, 1, false, use_proj_mat.e);
 
 			// The probe capture variant has the sun and cloud code compiled out, so it has no fbm or cirrus samplers.
 			if(current_scene->env_ob->materials[0].shader_prog.ptr() == this->env_prog.ptr())
@@ -13712,11 +13722,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 				uniforms.dequantise_translation = ob.dequantise_translation;
 				this->per_object_vert_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(PerObjectVertUniforms));
 			}
-			else
-			{
-				glUniformMatrix4fv(shader_prog->model_matrix_loc, 1, false, ob.ob_to_world_matrix.e);
-				glUniformMatrix4fv(shader_prog->normal_matrix_loc, 1, false, ob.ob_to_world_normal_matrix.e);
-			}
 
 			if(shader_prog->uses_skinning)
 			{
@@ -13773,16 +13778,10 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 		if(!use_bindless_textures)
 			bindTexturesForPhongProg(opengl_mat);
 	}
-	else if(shader_prog->is_depth_draw)
+	else // Else outline program or shader created by user code:
 	{
-		assert(false); // Done in drawBatchWithDenormalisedData()
-	}
-	else if(shader_prog->is_outline)
-	{
+		assert(!shader_prog->is_depth_draw); // depth draws should be done in drawBatchWithDenormalisedData(), not in this drawBatch() function.
 
-	}
-	else // Else shader created by user code:
-	{
 		if(shader_prog->time_loc >= 0)
 			glUniform1f(shader_prog->time_loc, this->current_time);
 		if(shader_prog->colour_loc >= 0)
@@ -13920,6 +13919,7 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 }
 
 
+// Draw a batch with a GLObjectBatchDrawInfo
 void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObjectBatchDrawInfo& batch, [[maybe_unused]] uint32 batch_index)
 {
 	const uint32 prim_start_offset = batch.prim_start_offset_B;
@@ -13944,6 +13944,7 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 	if(!use_MDI_for_batch)
 	{
 		// non-MDI path:
+
 		if(use_ob_and_mat_data_gpu_resident && prog_supports_GPU_resident)
 		{
 			ObJointAndMatIndicesStruct indices;
@@ -13974,16 +13975,17 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 		}
 		else
 		{
+			const OpenGLProgram* const prog = this->prog_vector[batch.getProgramIndex()].ptr();
+
 			// Set per-object vert uniforms.  Only do this if the current object has changed.
 			if(&ob != current_uniforms_ob)
 			{
-				const OpenGLProgram* shader_prog = this->prog_vector[batch.getProgramIndex()].ptr();
-				if(shader_prog->per_ob_data_index_loc >= 0) // If the program reads per-object data from per_ob_vert_data_buffer, just tell it which object's data to use:
+				if(prog->per_ob_data_index_loc >= 0) // If the program reads per-object data from per_ob_vert_data_buffer, just tell it which object's data to use:
 				{
 					assert(ob.per_ob_vert_data_index >= 0);
-					glUniform1i(shader_prog->per_ob_data_index_loc, ob.per_ob_vert_data_index);
+					glUniform1i(prog->per_ob_data_index_loc, ob.per_ob_vert_data_index);
 				}
-				else if(shader_prog->uses_vert_uniform_buf_obs)
+				else if(prog->uses_vert_uniform_buf_obs)
 				{
 					PerObjectVertUniforms uniforms;
 					uniforms.model_matrix = ob.ob_to_world_matrix;
@@ -13998,13 +14000,8 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 					uniforms.dequantise_translation = ob.dequantise_translation;
 					this->per_object_vert_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(PerObjectVertUniforms));
 				}
-				else
-				{
-					glUniformMatrix4fv(shader_prog->model_matrix_loc, 1, false, ob.ob_to_world_matrix.e);
-					glUniformMatrix4fv(shader_prog->normal_matrix_loc, 1, false, ob.ob_to_world_normal_matrix.e);
-				}
 
-				if(shader_prog->uses_skinning)
+				if(prog->uses_skinning)
 				{
 					assert(ob.mesh_data->usesSkinning());
 					assert(ob.joint_matrices.size() > 0);
@@ -14019,7 +14016,6 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 
 		
 			// Set material uniforms.  NOTE: Setting the uniforms manually in this way (switching on shader program) is obviously quite hacky.  Improve.
-			const OpenGLProgram* const prog = this->prog_vector[batch.getProgramIndex()].ptr();
 			if(prog->uses_phong_uniforms)
 			{
 				//assert(batch.material_data_or_mat_index == ob.getUsedBatches()[batch_index].material_index);
@@ -14091,11 +14087,7 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 					this->depth_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(DepthUniforms));
 				}
 			}
-			else if(prog->is_outline)
-			{
-
-			}
-			else // Else shader created by user code:
+			else // Else outline program or shader created by user code:
 			{
 				assert(prog != this->env_prog.getPointer()); // env_prog drawing is done in drawBatch()
 
@@ -14853,6 +14845,13 @@ void OpenGLEngine::addScene(const Reference<OpenGLScene>& scene)
 
 void OpenGLEngine::removeScene(const Reference<OpenGLScene>& scene)
 {
+	// Free the env object's per-object data spot, allocated in setEnvMat().
+	if(scene->env_ob.nonNull() && (scene->env_ob->per_ob_vert_data_index >= 0))
+	{
+		this->per_ob_vert_data_free_indices.insert(scene->env_ob->per_ob_vert_data_index);
+		scene->env_ob->per_ob_vert_data_index = -1;
+	}
+
 	scenes.erase(scene);
 }
 
