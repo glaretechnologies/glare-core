@@ -5057,11 +5057,12 @@ void OpenGLEngine::rebuildDenormalisedDrawData(GLObject& object)
 	{
 		const OpenGLMaterial& mat = object.materials[use_src_batches[i].material_index];
 
+		const bool use_GPU_resident = use_ob_and_mat_data_gpu_resident && mat.shader_prog->supports_gpu_resident;
 		const uint32 face_culling_bits = faceCullBits(object, mat);
 		const uint32 alpha_punch_through_bits = (ALPHA_PUNCH_THROUGH_SUPPORT && mat.alpha_punch_through) ? MATERIAL_ALPHA_PUNCH_THROUGH_BITFLAG : 0;
 
 		object.batch_draw_info[i].program_index_and_flags = mat.shader_prog->program_index |
-			(mat.shader_prog->supports_gpu_resident  ? PROG_SUPPORTS_GPU_RESIDENT_BITFLAG : 0) |
+			(use_GPU_resident                ? PROG_USE_GPU_RESIDENT_BITFLAG     : 0) |
 			(mat.transparent                 ? MATERIAL_TRANSPARENT_BITFLAG      : 0) |
 			(mat.water                       ? MATERIAL_WATER_BITFLAG            : 0) |
 			(mat.decal                       ? MATERIAL_DECAL_BITFLAG            : 0) |
@@ -5075,7 +5076,7 @@ void OpenGLEngine::rebuildDenormalisedDrawData(GLObject& object)
 		//assert(mat.material_data_index != -1);
 		// With GPU-resident material data and bindless textures, drawing doesn't need the OpenGLMaterial, so store the material data index directly.
 		// Without bindless textures, the OpenGLMaterial is needed to bind its textures, so store the index into object.materials.
-		if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && mat.shader_prog->supports_gpu_resident)
+		if(use_bindless_textures && use_GPU_resident)
 			object.batch_draw_info[i].material_data_or_mat_index = mat.material_data_index;
 		else
 			object.batch_draw_info[i].material_data_or_mat_index = use_src_batches[i].material_index;
@@ -5165,12 +5166,13 @@ void OpenGLEngine::rebuildObjectProbeCaptureBatches(GLObject& object)
 		// Face culling bits deliberately left zero.  The material category bits (transparent, water, decal,
 		// alpha blend) are left out as well: everything that reaches this list is drawn, so there is nothing
 		// left for the draw loop to test them for.
+		const bool use_GPU_resident = use_ob_and_mat_data_gpu_resident && prog->supports_gpu_resident;
 		info.program_index_and_flags = prog->program_index |
-			(prog->supports_gpu_resident ? PROG_SUPPORTS_GPU_RESIDENT_BITFLAG : 0) |
+			(use_GPU_resident ? PROG_USE_GPU_RESIDENT_BITFLAG : 0) |
 			PROGRAM_FINISHED_BUILDING_BITFLAG;
 
 		assert((mat.material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-		if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
+		if(use_bindless_textures && use_GPU_resident) // See comment in rebuildDenormalisedDrawData()
 			info.material_data_or_mat_index = mat.material_data_index;
 		else
 			info.material_data_or_mat_index = mat_index;
@@ -5241,13 +5243,15 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 				// The depth-draw material changed.  So finish the batch.
 				if(prev_depth_prog) // Will be NULL for transparent materials and when i = 0.
 				{
+					const bool prev_use_GPU_resident = use_ob_and_mat_data_gpu_resident && prev_depth_prog->supports_gpu_resident;
+
 					object.depth_draw_batches[dest_batch_i].program_index_and_flags = prev_depth_prog->program_index |
-						(prev_depth_prog->supports_gpu_resident ? PROG_SUPPORTS_GPU_RESIDENT_BITFLAG : 0) |
+						(prev_use_GPU_resident                  ? PROG_USE_GPU_RESIDENT_BITFLAG      : 0) |
 						(prev_face_cull                        << MATERIAL_FACE_CULLING_BIT_INDEX)        |
 						(prev_depth_prog->isBuilt()             ? PROGRAM_FINISHED_BUILDING_BITFLAG  : 0);
 
 					assert((object.materials[current_batch.material_index].material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-					if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prev_depth_prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
+					if(use_bindless_textures && prev_use_GPU_resident) // See comment in rebuildDenormalisedDrawData()
 						object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = object.materials[current_batch.material_index].material_data_index;
 					else
 						object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = current_batch.material_index;
@@ -5274,13 +5278,15 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 		// Finish last batch
 		if(prev_depth_prog)
 		{
+			const bool prev_use_GPU_resident = use_ob_and_mat_data_gpu_resident && prev_depth_prog->supports_gpu_resident;
+
 			object.depth_draw_batches[dest_batch_i].program_index_and_flags = prev_depth_prog->program_index |
-				(prev_depth_prog->supports_gpu_resident ? PROG_SUPPORTS_GPU_RESIDENT_BITFLAG         : 0) |
+				(prev_use_GPU_resident                  ? PROG_USE_GPU_RESIDENT_BITFLAG              : 0) |
 				(prev_face_cull                        << MATERIAL_FACE_CULLING_BIT_INDEX)                |
 				(prev_depth_prog->isBuilt()             ? PROGRAM_FINISHED_BUILDING_BITFLAG          : 0);
 
 			assert((object.materials[current_batch.material_index].material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-			if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prev_depth_prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
+			if(use_bindless_textures && prev_use_GPU_resident) // See comment in rebuildDenormalisedDrawData()
 				object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = object.materials[current_batch.material_index].material_data_index;
 			else
 				object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = current_batch.material_index;
@@ -12717,7 +12723,7 @@ static GLObjectBatchDrawInfo makeOutlineBatchDrawInfo(const OpenGLProgram& outli
 	assert(!outline_prog.supports_gpu_resident);
 
 	GLObjectBatchDrawInfo batch_info;
-	batch_info.program_index_and_flags = outline_prog.program_index; // drawBatch() only reads the program index and PROG_SUPPORTS_GPU_RESIDENT_BITFLAG.
+	batch_info.program_index_and_flags = outline_prog.program_index; // drawBatch() only reads the program index and PROG_USE_GPU_RESIDENT_BITFLAG.
 	batch_info.material_data_or_mat_index = batch.material_index;
 	batch_info.prim_start_offset_B = batch.prim_start_offset_B;
 	batch_info.num_indices = batch.num_indices;
@@ -13715,12 +13721,10 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 	if(num_indices == 0)
 		return;
 
-	const bool prog_supports_GPU_resident = BitUtils::isBitSet(batch.program_index_and_flags, PROG_SUPPORTS_GPU_RESIDENT_BITFLAG);
-	assert(prog_supports_GPU_resident == this->prog_vector[batch.getProgramIndex()]->supports_gpu_resident);
+	const bool prog_use_GPU_resident = BitUtils::isBitSet(batch.program_index_and_flags, PROG_USE_GPU_RESIDENT_BITFLAG);
+	assert(prog_use_GPU_resident == (this->prog_vector[batch.getProgramIndex()]->supports_gpu_resident && use_ob_and_mat_data_gpu_resident));
 
-	const bool use_MDI_for_batch = use_multi_draw_indirect && prog_supports_GPU_resident;
-
-	const GLenum draw_mode = GL_TRIANGLES;
+	const bool use_MDI_for_batch = use_multi_draw_indirect && prog_use_GPU_resident;
 
 	const GLenum index_type = (GLenum)(ob.index_type_and_log2_size & 0xFFFF);
 	const uint32 index_type_log2_size_B = ob.index_type_and_log2_size >> 16;
@@ -13732,8 +13736,10 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 	{
 		// non-MDI path:
 
-		if(use_ob_and_mat_data_gpu_resident && prog_supports_GPU_resident)
+		if(prog_use_GPU_resident) // If this program uses GPU-resident object and material data:
 		{
+			// We submit a draw by updating the ob_joint_and_mat_indices_uniform_buf_ob, then calling drawElementsBaseVertex / drawElementsInstancedBaseVertex.
+			// We also need to bind the batch material's textures if not using bindless textures.
 			ObJointAndMatIndicesStruct indices;
 			indices.per_ob_data_index = ob.per_ob_vert_data_index;
 			indices.joints_base_index = ob.joint_matrices_base_index;
@@ -13751,7 +13757,7 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 				const OpenGLProgram* const prog = this->prog_vector[batch.getProgramIndex()].ptr();
 				if(prog->uses_phong_uniforms)
 					bindTexturesForPhongProg(opengl_mat);
-				else if(prog->is_depth_draw && prog->depth_draw_samples_diffuse_tex)
+				else if(prog->depth_draw_samples_diffuse_tex)
 				{
 					assert(opengl_mat.albedo_texture.nonNull()); // The depth shader samples the diffuse texture, so the material must have one.
 					bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX); // Batches using this prog aren't merged, so this batch has a single material.
@@ -13934,12 +13940,12 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 		if(ob.instance_matrix_vbo.nonNull() && ob.num_instances_to_draw > 0)
 		{
 			const size_t total_buffer_offset = ob.indices_vbo_handle_offset + prim_start_offset;
-			drawElementsInstancedBaseVertex(draw_mode, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, (uint32)ob.num_instances_to_draw, ob.vbo_handle_base_vertex);
+			drawElementsInstancedBaseVertex(GL_TRIANGLES, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, (uint32)ob.num_instances_to_draw, ob.vbo_handle_base_vertex);
 		}
 		else
 		{
 			const size_t total_buffer_offset = ob.indices_vbo_handle_offset + prim_start_offset;
-			drawElementsBaseVertex(draw_mode, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, ob.vbo_handle_base_vertex);
+			drawElementsBaseVertex(GL_TRIANGLES, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, ob.vbo_handle_base_vertex);
 		}
 	}
 	else // else if use_MDI_for_batch:

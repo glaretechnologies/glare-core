@@ -286,7 +286,7 @@ public:
 	bool built_successfully;
 	bool uses_phong_uniforms; // Does fragment shader use a PhongUniforms uniform block?
 	bool is_depth_draw;
-	bool depth_draw_samples_diffuse_tex; // Does the depth fragment shader sample DIFFUSE_TEX? Must match depth_frag_shader.glsl
+	bool depth_draw_samples_diffuse_tex; // Is this a depth-draw program, and if so, does the depth fragment shader sample DIFFUSE_TEX? Must match depth_frag_shader.glsl
 	bool depth_draw_reads_depth_uniforms; // Does the depth fragment shader read anything from DepthUniforms?
 	bool supports_gpu_resident; // Can the shader read from per_object_data[] array and material_data[] arrays resident on the GPU?
 	bool uses_vert_uniform_buf_obs; // Does the vertex shader use a PerObjectVertUniforms uniform block?
