@@ -383,9 +383,6 @@ struct GLObject
 	
 	std::vector<OpenGLMaterial> materials;
 
-	int object_type; // 0 = tri mesh
-	float line_width;
-
 	// Current animation state:
 	int current_anim_i; // Index into animations.
 	int next_anim_i;
@@ -1597,8 +1594,7 @@ public:
 private:
 	// Set uniforms that are the same for every batch for the duration of this frame.
 	void setSharedUniformsForProg(const OpenGLProgram& shader_prog, const Matrix4f& view_mat, const Matrix4f& proj_mat);
-	void drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_mat, const OpenGLProgram& shader_prog, const OpenGLMeshRenderData& mesh_data, const OpenGLBatch& batch, uint32 batch_index);
-	void drawBatchWithDenormalisedData(const GLObject& ob, const GLObjectBatchDrawInfo& batch, uint32 batch_index);
+	void drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& batch, uint32 batch_index);
 public:
 	void addDebugSphere(const Vec4f& centre, float radius, const Colour4f& col);
 	void addDebugAABB(const js::AABBox& aabb, const Colour4f& col);
@@ -1936,7 +1932,6 @@ private:
 
 	ManagerWithCache<OpenGLTextureKey, Reference<OpenGLTexture>, OpenGLTextureKeyHasher> opengl_textures;
 private:
-	OpenGLMaterial outline_solid_mat; // Material for drawing selected objects with a flat, unshaded colour.
 	Reference<OpenGLMeshRenderData> outline_quad_meshdata;
 	OpenGLMaterial outline_edge_mat; // Material for drawing the actual edge overlay.
 

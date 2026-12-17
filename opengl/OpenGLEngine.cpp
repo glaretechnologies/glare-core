@@ -262,7 +262,7 @@ public:
 
 
 GLObject::GLObject() noexcept
-	: object_type(0), line_width(1.f), random_num(0), current_anim_i(0), next_anim_i(-1), transition_start_time(-2), transition_end_time(-1), use_time_offset(0),
+:	random_num(0), current_anim_i(0), next_anim_i(-1), transition_start_time(-2), transition_end_time(-1), use_time_offset(0),
 	num_instances_to_draw(0), always_visible(false), draw_to_mask_map(false)/*, allocator(NULL)*/, refcount(0), per_ob_vert_data_index(-1), joint_matrices_block(NULL), joint_matrices_base_index(-1), morph_start_dist(0), morph_end_dist(0),
 	depth_draw_depth_bias(0), ob_to_world_matrix_determinant(1.f)
 {
@@ -7755,6 +7755,7 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 	// Swap in the sun-less env program.
 	const Reference<OpenGLProgram> old_env_shader_prog = current_scene->env_ob->materials[0].shader_prog;
 	current_scene->env_ob->materials[0].shader_prog = probe_capture_env_prog;
+	rebuildDenormalisedDrawData(*current_scene->env_ob);
 
 	// Gather geometry within capture_radius of the probe.  Culling is by the frustum AABB only, with no clip
 	// planes, so the same draw list serves all 6 faces and each face's own clipping is left to the rasteriser.
@@ -7905,6 +7906,8 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 	current_scene->num_frustum_clip_planes = old_num_frustum_clip_planes;
 	current_scene->frustum_aabb = old_frustum_aabb;
 	current_scene->env_ob->materials[0].shader_prog = old_env_shader_prog;
+	if(old_env_shader_prog.nonNull()) // shader_prog is null if setEnvMat() hasn't been called on this scene.  The env isn't drawn then, so batch_draw_info isn't used.
+		rebuildDenormalisedDrawData(*current_scene->env_ob);
 	this->target_frame_buffer = old_target_frame_buffer;
 	current_scene->render_to_main_render_framebuffer = old_render_to_main_framebuffer;
 
@@ -8318,8 +8321,11 @@ void OpenGLEngine::draw()
 			}
 
 			// If built successfully, assign to env ob
-			if(scene->env_ob.nonNull() && new_env_prog.nonNull())
+			if(scene->env_ob && new_env_prog)
+			{
 				scene->env_ob->materials[0].shader_prog = new_env_prog;
+				rebuildDenormalisedDrawData(*scene->env_ob);
+			}
 		}
 
 		shader_file_changed = 0;
@@ -10169,7 +10175,7 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 				bindMeshData(*info.ob);
 				num_batches_bound++;
 
-				drawBatchWithDenormalisedData(*info.ob, batch, info.batch_i);
+				drawBatch(*info.ob, batch, info.batch_i);
 			}
 
 			flushDrawCommandsAndUnbindPrograms();
@@ -10507,7 +10513,7 @@ void OpenGLEngine::renderToShadowMapDepthBuffer()
 					bindMeshData(*info.ob);
 					num_batches_bound++;
 					
-					drawBatchWithDenormalisedData(*info.ob, batch, info.batch_i);
+					drawBatch(*info.ob, batch, info.batch_i);
 				}
 
 				flushDrawCommandsAndUnbindPrograms();
@@ -10623,7 +10629,8 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 				assert(getBoundTexture2D(AURORA_TEXTURE_UNIT_INDEX) == aurora_tex->texture_handle);
 
 			bindMeshData(*current_scene->env_ob->mesh_data);
-			drawBatch(*current_scene->env_ob, current_scene->env_ob->materials[0], *current_scene->env_ob->materials[0].shader_prog, *current_scene->env_ob->mesh_data, current_scene->env_ob->mesh_data->batches[0], /*batch_index=*/0);
+			assert(current_scene->env_ob->batch_draw_info.size() == 1 && current_scene->env_ob->batch_draw_info[0].getProgramIndex() == current_scene->env_ob->materials[0].shader_prog->program_index);
+			drawBatch(*current_scene->env_ob, current_scene->env_ob->batch_draw_info[0], /*batch_index=*/0);
 			
 			flushDrawCommandsAndUnbindPrograms();
 
@@ -10740,7 +10747,7 @@ void OpenGLEngine::drawAlphaBlendedObjects(const Matrix4f& view_matrix, const Ma
 			}
 
 			bindMeshData(*info.ob);
-			drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[batch_i], batch_i);
+			drawBatch(*info.ob, info.ob->batch_draw_info[batch_i], batch_i);
 		}
 
 		flushDrawCommandsAndUnbindPrograms();
@@ -11079,7 +11086,7 @@ void OpenGLEngine::drawSplatClouds(const Matrix4f& view_matrix, const Matrix4f& 
 			setSharedUniformsForProg(*prog_vector[ob->batch_draw_info[batch_i].getProgramIndex()].ptr(), view_matrix, proj_matrix);
 
 		bindMeshData(*ob);
-		drawBatchWithDenormalisedData(*ob, ob->batch_draw_info[batch_i], batch_i);
+		drawBatch(*ob, ob->batch_draw_info[batch_i], batch_i);
 	}
 
 	flushDrawCommandsAndUnbindPrograms();
@@ -11400,7 +11407,7 @@ void OpenGLEngine::drawDecals(const Matrix4f& view_matrix, const Matrix4f& proj_
 
 				bindMeshData(*info.ob);
 
-				drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
+				drawBatch(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
 			}
 
 			flushDrawCommandsAndUnbindPrograms();
@@ -11569,7 +11576,7 @@ void OpenGLEngine::drawWaterObjects(const Matrix4f& view_matrix, const Matrix4f&
 
 				bindMeshData(*info.ob);
 
-				drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
+				drawBatch(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
 			}
 
 			flushDrawCommandsAndUnbindPrograms();
@@ -11681,7 +11688,7 @@ void OpenGLEngine::drawProbeCaptureBatches(const Matrix4f& view_matrix, const Ma
 
 		bindMeshData(*info.ob);
 
-		drawBatchWithDenormalisedData(*info.ob, batch, info.batch_i);
+		drawBatch(*info.ob, batch, info.batch_i);
 	}
 
 	flushDrawCommandsAndUnbindPrograms();
@@ -11906,7 +11913,7 @@ void OpenGLEngine::drawNonTransparentMaterialBatches(const Matrix4f& view_matrix
 
 		bindMeshData(*info.ob);
 
-		drawBatchWithDenormalisedData(*info.ob, batch, info.batch_i);
+		drawBatch(*info.ob, batch, info.batch_i);
 	}
 
 	if(current_scene->collect_stats)
@@ -12107,7 +12114,7 @@ void OpenGLEngine::drawTransparentMaterialBatches(const Matrix4f& view_matrix, c
 		}
 
 		bindMeshData(*info.ob);
-		drawBatchWithDenormalisedData(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
+		drawBatch(*info.ob, info.ob->batch_draw_info[info.batch_i], info.batch_i);
 	}
 
 	flushDrawCommandsAndUnbindPrograms();
@@ -12323,7 +12330,7 @@ void OpenGLEngine::drawColourAndDepthPrePass(const Matrix4f& view_matrix, const 
 			bindMeshData(*info.ob);
 			num_batches_bound++;
 
-			drawBatchWithDenormalisedData(*info.ob, batch, info.batch_i);
+			drawBatch(*info.ob, batch, info.batch_i);
 		}
 
 		/*if(current_scene->collect_stats)
@@ -12581,15 +12588,16 @@ void OpenGLEngine::drawAlwaysVisibleObjects(const Matrix4f& view_matrix, const M
 			const GLObject* const ob = it->getPointer();
 			if(AABBIntersectsFrustum(current_scene->frustum_clip_planes, current_scene->num_frustum_clip_planes, current_scene->frustum_aabb, ob->aabb_ws))
 			{
-				const OpenGLMeshRenderData& mesh_data = *ob->mesh_data;
 				bindMeshData(*ob); // Bind the mesh data, which is the same for all batches.
-				for(uint32 z = 0; z < mesh_data.batches.size(); ++z)
+				for(uint32 z = 0; z < (uint32)ob->batch_draw_info.size(); ++z)
 				{
-					const uint32 mat_index = mesh_data.batches[z].material_index;
-					const bool program_changed = checkUseProgram(ob->materials[mat_index].shader_prog.ptr()); // TODO: use sorting for these draws
+					if(!BitUtils::isBitSet(ob->batch_draw_info[z].program_index_and_flags, PROGRAM_FINISHED_BUILDING_BITFLAG))
+						continue;
+					const OpenGLProgram* prog = this->prog_vector[ob->batch_draw_info[z].getProgramIndex()].ptr();
+					const bool program_changed = checkUseProgram(prog); // TODO: use sorting for these draws
 					if(program_changed)
-						setSharedUniformsForProg(*ob->materials[mat_index].shader_prog, view_matrix, proj_matrix);
-					drawBatch(*ob, ob->materials[mat_index], *ob->materials[mat_index].shader_prog, mesh_data, mesh_data.batches[z], /*batch_index=*/z); // Draw primitives for the given material
+						setSharedUniformsForProg(*prog, view_matrix, proj_matrix);
+					drawBatch(*ob, ob->batch_draw_info[z], /*batch_index=*/z);
 				}
 			}
 		}
@@ -12609,15 +12617,16 @@ void OpenGLEngine::drawAlwaysVisibleObjects(const Matrix4f& view_matrix, const M
 			const GLObject* const ob = it->getPointer();
 			if(AABBIntersectsFrustum(current_scene->frustum_clip_planes, current_scene->num_frustum_clip_planes, current_scene->frustum_aabb, ob->aabb_ws))
 			{
-				const OpenGLMeshRenderData& mesh_data = *ob->mesh_data;
 				bindMeshData(*ob); // Bind the mesh data, which is the same for all batches.
-				for(uint32 z = 0; z < mesh_data.batches.size(); ++z)
+				for(uint32 z = 0; z < (uint32)ob->batch_draw_info.size(); ++z)
 				{
-					const uint32 mat_index = mesh_data.batches[z].material_index;
-					const bool program_changed = checkUseProgram(ob->materials[mat_index].shader_prog.ptr()); // TODO: use sorting for these draws
+					if(!BitUtils::isBitSet(ob->batch_draw_info[z].program_index_and_flags, PROGRAM_FINISHED_BUILDING_BITFLAG))
+						continue;
+					const OpenGLProgram* prog = this->prog_vector[ob->batch_draw_info[z].getProgramIndex()].ptr();
+					const bool program_changed = checkUseProgram(prog); // TODO: use sorting for these draws
 					if(program_changed)
-						setSharedUniformsForProg(*ob->materials[mat_index].shader_prog, view_matrix, proj_matrix);
-					drawBatch(*ob, ob->materials[mat_index], *ob->materials[mat_index].shader_prog, mesh_data, mesh_data.batches[z], /*batch_index=*/z); // Draw primitives for the given material
+						setSharedUniformsForProg(*prog, view_matrix, proj_matrix);
+					drawBatch(*ob, ob->batch_draw_info[z], /*batch_index=*/z);
 				}
 			}
 		}
@@ -12686,7 +12695,7 @@ void OpenGLEngine::drawAlphaPunchThroughObjects(const Matrix4f& view_matrix, con
 							current_prog_index_and_face_culling = prog_index_and_face_culling;
 						}
 
-						drawBatchWithDenormalisedData(*ob, ob_batch_draw_info[z], z);
+						drawBatch(*ob, ob_batch_draw_info[z], z);
 					}
 				}
 			}
@@ -12698,6 +12707,21 @@ void OpenGLEngine::drawAlphaPunchThroughObjects(const Matrix4f& view_matrix, con
 	}
 
 	endGPUSection(GPUSection_AlphaPunchThroughObs);
+}
+
+
+// Make a GLObjectBatchDrawInfo for drawing the batch with the outline program, instead of the material's program.
+// The outline programs don't support GPU-resident data, so material_data_or_mat_index is the index into ob.materials.
+static GLObjectBatchDrawInfo makeOutlineBatchDrawInfo(const OpenGLProgram& outline_prog, const OpenGLBatch& batch)
+{
+	assert(!outline_prog.supports_gpu_resident);
+
+	GLObjectBatchDrawInfo batch_info;
+	batch_info.program_index_and_flags = outline_prog.program_index; // drawBatch() only reads the program index and PROG_SUPPORTS_GPU_RESIDENT_BITFLAG.
+	batch_info.material_data_or_mat_index = batch.material_index;
+	batch_info.prim_start_offset_B = batch.prim_start_offset_B;
+	batch_info.num_indices = batch.num_indices;
+	return batch_info;
 }
 
 
@@ -12741,8 +12765,9 @@ void OpenGLEngine::generateOutlineTexture(const Matrix4f& view_matrix, const Mat
 				if(program_changed)
 					setSharedUniformsForProg(*use_prog, view_matrix, proj_matrix);
 				bindMeshData(*ob); // Bind the mesh data, which is the same for all batches.
-				for(uint32 z = 0; z < mesh_data.batches.size(); ++z)
-					drawBatch(*ob, outline_solid_mat, *use_prog, mesh_data, mesh_data.batches[z], /*batch_index=*/z); // Draw object with outline_mat.
+				const ArrayRef<OpenGLBatch> batches = ob->getUsedBatches();
+				for(uint32 z = 0; z < (uint32)batches.size(); ++z)
+					drawBatch(*ob, makeOutlineBatchDrawInfo(*use_prog, batches[z]), /*batch_index=*/z);
 			}
 		}
 
@@ -13681,246 +13706,8 @@ void OpenGLEngine::setSharedUniformsForProg(const OpenGLProgram& shader_prog, co
 }
 
 
-void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_mat, const OpenGLProgram& shader_prog_, const OpenGLMeshRenderData& mesh_data, const OpenGLBatch& batch, uint32 batch_index)
-{
-	const uint32 prim_start_offset_B = batch.prim_start_offset_B;
-	const uint32 num_indices = batch.num_indices;
-
-	if(num_indices == 0)
-		return;
-
-	const OpenGLProgram* shader_prog = &shader_prog_;
-
-	// Set uniforms.  NOTE: Setting the uniforms manually in this way (switching on shader program) is obviously quite hacky.  Improve.
-
-	// Set per-object vert uniforms.  Only do this if the current object has changed.
-	if(&ob != current_uniforms_ob)
-	{
-		if(use_ob_and_mat_data_gpu_resident && shader_prog->supports_gpu_resident)
-		{
-			
-		}
-		else
-		{
-			if(shader_prog->per_ob_data_index_loc >= 0) // If the program reads per-object data from per_ob_vert_data_buffer, just tell it which object's data to use:
-			{
-				assert(ob.per_ob_vert_data_index >= 0);
-				glUniform1i(shader_prog->per_ob_data_index_loc, ob.per_ob_vert_data_index);
-			}
-			else if(shader_prog->uses_vert_uniform_buf_obs)
-			{
-				PerObjectVertUniforms uniforms;
-				uniforms.model_matrix = ob.ob_to_world_matrix;
-				uniforms.normal_matrix = ob.ob_to_world_normal_matrix;
-				for(int i=0; i<GLObject::MAX_NUM_LIGHT_INDICES; ++i)
-					uniforms.light_indices[i] = ob.light_indices[i];
-				uniforms.depth_draw_depth_bias = ob.depth_draw_depth_bias;
-				uniforms.model_matrix_upper_left_det = ob.ob_to_world_matrix_determinant;
-				uniforms.uv0_scale = ob.mesh_data->uv0_scale;
-				uniforms.uv1_scale = ob.mesh_data->uv1_scale;
-				uniforms.dequantise_scale = ob.dequantise_scale;
-				uniforms.dequantise_translation = ob.dequantise_translation;
-				this->per_object_vert_uniform_buf_ob->updateData(/*dest offset=*/0, &uniforms, sizeof(PerObjectVertUniforms));
-			}
-
-			if(shader_prog->uses_skinning)
-			{
-				assert(mesh_data.usesSkinning());
-				assert(ob.joint_matrices.size() > 0);
-
-				// The joint_matrix uniform array has 256 elems, don't upload more than that.
-				const size_t num_joint_matrices_to_upload = myMin<size_t>(max_num_joint_matrices_per_ob, ob.joint_matrices.size()); 
-				this->joint_matrices_buf_ob->updateData(/*dest offset=*/0, /*src data=*/ob.joint_matrices[0].e, /*src size=*/num_joint_matrices_to_upload * sizeof(Matrix4f));
-			}
-		}
-
-		current_uniforms_ob = &ob;
-	}
-
-	if(use_ob_and_mat_data_gpu_resident && shader_prog->supports_gpu_resident)
-	{
-		// Nothing to do here if using MDI
-
-		if(!use_multi_draw_indirect)
-		{
-			ObJointAndMatIndicesStruct indices;
-			indices.per_ob_data_index = ob.per_ob_vert_data_index;
-			indices.material_index = opengl_mat.material_data_index;
-			indices.joints_base_index = ob.joint_matrices_base_index;
-			this->ob_joint_and_mat_indices_uniform_buf_ob->updateData(/*dest offset=*/0, &indices, sizeof(ObJointAndMatIndicesStruct));
-
-			// Without bindless textures, the material data doesn't contain the textures, so bind them to texture units.  (MDI requires bindless textures.)
-			if(!use_bindless_textures && shader_prog->uses_phong_uniforms)
-				bindTexturesForPhongProg(opengl_mat);
-		}
-	}
-	else if(shader_prog->uses_phong_uniforms)
-	{
-		PhongUniforms uniforms;
-		std::memset(&uniforms, 0, sizeof(PhongUniforms)); // So padding is zeroed, for the comparison in updatePhongUniformBuf()
-		setUniformsForPhongProg(opengl_mat, mesh_data, uniforms);
-
-	#if MULTIPLE_PHONG_UNIFORM_BUFS_SUPPORT
-		const uint32 use_batch_index = settings.use_multiple_phong_uniform_bufs ? myMin(batch_index, 63u) : 0;
-
-		this->phong_uniform_buf_obs[use_batch_index]->updateData(/*dest offset=*/0, &uniforms, sizeof(PhongUniforms));
-
-		if(use_batch_index != current_bound_phong_uniform_buf_ob_index)
-		{
-			glBindBufferBase(GL_UNIFORM_BUFFER, /*binding point=*/PHONG_UBO_BINDING_POINT_INDEX, this->phong_uniform_buf_obs[use_batch_index]->handle);
-			current_bound_phong_uniform_buf_ob_index = use_batch_index;
-		}
-	#else
-		GLARE_DECLARE_USED(batch_index); // Suppress warning about unused var
-		updatePhongUniformBuf(uniforms);
-	#endif
-
-		if(!use_bindless_textures)
-			bindTexturesForPhongProg(opengl_mat);
-	}
-	else // Else outline program or shader created by user code:
-	{
-		assert(!shader_prog->is_depth_draw); // depth draws should be done in drawBatchWithDenormalisedData(), not in this drawBatch() function.
-
-		if(shader_prog->time_loc >= 0)
-			glUniform1f(shader_prog->time_loc, this->current_time);
-		if(shader_prog->colour_loc >= 0)
-			glUniform3fv(shader_prog->colour_loc, 1, &opengl_mat.albedo_linear_rgb.r);
-		if(shader_prog->campos_os_loc >= 0)
-		{
-			Matrix4f world_to_ob;
-			ob.ob_to_world_matrix.getInverseForAffine3Matrix(world_to_ob);
-			const Vec4f campos_ws = this->current_scene->cam_to_world.getColumn(3);
-			const Vec4f campos_os = world_to_ob * campos_ws;
-			glUniform3fv(shader_prog->campos_os_loc, 1, campos_os.x);
-		}
-		if(shader_prog->ob_random_num_loc >= 0)
-			glUniform1i(shader_prog->ob_random_num_loc, ob.random_num);
-
-		if(shader_prog->albedo_texture_loc >= 0 && opengl_mat.albedo_texture.nonNull())
-		{
-			bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
-			glUniform1i(shader_prog->albedo_texture_loc, DIFFUSE_TEXTURE_UNIT_INDEX);
-		}
-
-		// Set user uniforms
-		for(size_t i=0; i<shader_prog->user_uniform_info.size(); ++i)
-		{
-			switch(shader_prog->user_uniform_info[i].uniform_type)
-			{
-			case UserUniformInfo::UniformType_Vec2:
-				glUniform2fv(shader_prog->user_uniform_info[i].loc, 1, (const float*)&opengl_mat.user_uniform_vals[i].vec2);
-				break;
-			case UserUniformInfo::UniformType_Vec3:
-				glUniform3fv(shader_prog->user_uniform_info[i].loc, 1, (const float*)&opengl_mat.user_uniform_vals[i].vec3);
-				break;
-			case UserUniformInfo::UniformType_Int:
-				glUniform1i(shader_prog->user_uniform_info[i].loc, opengl_mat.user_uniform_vals[i].intval);
-				break;
-			case UserUniformInfo::UniformType_Float:
-				glUniform1f(shader_prog->user_uniform_info[i].loc, opengl_mat.user_uniform_vals[i].floatval);
-				break;
-			case UserUniformInfo::UniformType_Sampler2D:
-				assert(0); // TODO
-				break;
-			}
-		}
-	}
-
-	GLenum draw_mode;
-	if(ob.object_type == 0)
-		draw_mode = GL_TRIANGLES;
-	else
-	{
-		draw_mode = GL_LINES;
-		glLineWidth(ob.line_width);
-	}
-
-	if(use_multi_draw_indirect && shader_prog->supports_gpu_resident)
-	{
-		int index_type_size_B = 1;
-		if(mesh_data.getIndexType() == GL_UNSIGNED_BYTE)
-			index_type_size_B = 1;
-		else if(mesh_data.getIndexType() == GL_UNSIGNED_SHORT)
-			index_type_size_B = 2;
-		else
-			index_type_size_B = 4;
-
-		// A mesh might have indices 0, 1, 2.  
-		/*
-		indices
-		----------
-		mesh_0 indices                                       mesh_1 indices
-		[0, 1, 2, 0, 2, 3, ....                              , 0, 1, 2, 0, 2, 3, ...                          ]
-
-
-		vertex data
-		-----------
-		mesh 0 vertex data                                          mesh 1 vertex data
-		[0.2343, 0.1243, 0.645, ...                                 , 0.865, 2.343, 0.454, ....                   ]
-
-		So we need to add a constant to the index values for mesh_1 - this is the offset into the vertex buffer at which mesh 1 vertex data is at.
-		This is the baseVertex argument.
-		*/
-
-		const size_t instance_count = ob.instance_matrix_vbo.nonNull() ? ob.num_instances_to_draw : 1;
-
-		const size_t total_buffer_offset = mesh_data.indices_vbo_handle.offset + prim_start_offset_B;
-		assert(total_buffer_offset % index_type_size_B == 0);
-
-		assert(num_draw_commands < MAX_BUFFERED_DRAW_COMMANDS);
-		DrawElementsIndirectCommand& command = this->draw_commands_buffer[num_draw_commands];
-		command.count = (GLsizei)num_indices;
-		command.instanceCount = (uint32)instance_count;
-		command.firstIndex = (uint32)(total_buffer_offset / index_type_size_B); // First index is not a byte offset, but a number-of-indices offset.
-		command.baseVertex = mesh_data.vbo_handle.base_vertex; // "Specifies a constant that should be added to each element of indices when chosing elements from the enabled vertex arrays."
-		command.baseInstance = 0;
-
-		// Push back per-ob-vert-data and material indices to mat_and_ob_indices_buffer.
-		doCheck((ob.per_ob_vert_data_index >= 0) && ((size_t)ob.per_ob_vert_data_index < this->per_ob_vert_data_buffer->byteSize() / sizeof(PerObjectVertUniforms)));
-		doCheck((opengl_mat.material_data_index >= 0) && ((size_t)opengl_mat.material_data_index < this->phong_buffer->byteSize() / sizeof(PhongUniforms)));
-		if(ob.mesh_data->usesSkinning())
-			doCheck(ob.joint_matrices_base_index >= 0 && (size_t)ob.joint_matrices_base_index < this->joint_matrices_ssbo->byteSize() / sizeof(Matrix4f));
-
-
-		uint32* const ob_and_mat_indices_buffer_write_ptr = &this->ob_and_mat_indices_buffer[num_draw_commands * OB_AND_MAT_INDICES_STRIDE];
-		ob_and_mat_indices_buffer_write_ptr[0] = ob.per_ob_vert_data_index;
-		ob_and_mat_indices_buffer_write_ptr[1] = ob.joint_matrices_base_index;
-		ob_and_mat_indices_buffer_write_ptr[2] = opengl_mat.material_data_index;
-
-		num_draw_commands++;
-
-		//conPrint("   appended draw call.");
-
-		//const size_t max_contiguous_draws_remaining_a = draw_indirect_circ_buf.contiguousBytesRemaining() / sizeof(DrawElementsIndirectCommand);
-		//const size_t max_contiguous_draws_remaining_b = ob_and_mat_indices_circ_buf.contiguousBytesRemaining() / (sizeof(int) * 4);
-		//assert(max_contiguous_draws_remaining_a == max_contiguous_draws_remaining_b);
-		//assert(max_contiguous_draws_remaining_b >= 1);
-
-		if((num_draw_commands == MAX_BUFFERED_DRAW_COMMANDS) /*(draw_commands.size() >= max_contiguous_draws_remaining_b)*/ || (instance_count > 1))
-			submitBufferedDrawCommands();
-	}
-	else // else if not using multi-draw-indirect for this shader:
-	{
-		if(ob.instance_matrix_vbo.nonNull() && ob.num_instances_to_draw > 0)
-		{
-			const size_t total_buffer_offset = mesh_data.indices_vbo_handle.offset + prim_start_offset_B;
-			drawElementsInstancedBaseVertex(draw_mode, (GLsizei)num_indices, mesh_data.getIndexType(), (void*)total_buffer_offset, (uint32)ob.num_instances_to_draw, mesh_data.vbo_handle.base_vertex);
-		}
-		else
-		{
-			const size_t total_buffer_offset = mesh_data.indices_vbo_handle.offset + prim_start_offset_B;
-			drawElementsBaseVertex(draw_mode, (GLsizei)num_indices, mesh_data.getIndexType(), (void*)total_buffer_offset, mesh_data.vbo_handle.base_vertex);
-		}
-	}
-
-	this->num_indices_submitted += num_indices;
-	//this->num_face_groups_submitted++;
-}
-
-
 // Draw a batch with a GLObjectBatchDrawInfo
-void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObjectBatchDrawInfo& batch, [[maybe_unused]] uint32 batch_index)
+void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& batch, [[maybe_unused]] uint32 batch_index)
 {
 	const uint32 prim_start_offset = batch.prim_start_offset_B;
 	const uint32 num_indices = batch.num_indices;
@@ -14089,8 +13876,6 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 			}
 			else // Else outline program or shader created by user code:
 			{
-				assert(prog != this->env_prog.getPointer()); // env_prog drawing is done in drawBatch()
-
 				// Slow path:
 				assert(batch.material_data_or_mat_index == ob.getUsedBatches()[batch_index].material_index);
 				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index];
@@ -15249,8 +15034,9 @@ void OpenGLEngine::renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& b
 			if(program_changed)
 				setSharedUniformsForProg(*use_prog, view_matrix, proj_matrix);
 			bindMeshData(*ob); // Bind the mesh data, which is the same for all batches.
-			for(uint32 z = 0; z < mesh_data.batches.size(); ++z)
-				drawBatch(*ob, outline_solid_mat, *use_prog, mesh_data, mesh_data.batches[z], /*batch_index=*/z); // Draw object with outline_mat.
+			const ArrayRef<OpenGLBatch> batches = ob->getUsedBatches();
+			for(uint32 z = 0; z < (uint32)batches.size(); ++z)
+				drawBatch(*ob, makeOutlineBatchDrawInfo(*use_prog, batches[z]), /*batch_index=*/z);
 		}
 	}
 
