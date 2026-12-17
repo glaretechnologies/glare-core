@@ -300,7 +300,7 @@ static_assert((ISOLATE_PROG_INDEX_AND_FACE_CULLING_MASK & MATERIAL_ALPHA_PUNCH_T
 struct GLObjectBatchDrawInfo
 {
 	uint32 program_index_and_flags;
-	uint32 material_data_or_mat_index; // If rendering this material with MDI, this is the material data index.  Otherwise it's just the index into ob->materials array.
+	uint32 material_data_or_mat_index; // If the program draws with GPU-resident material data and bindless textures, this is the material data index.  Otherwise it's the index into ob->materials array.
 	uint32 prim_start_offset_B; // Offset in bytes from the start of the index buffer.
 	uint32 num_indices;
 

@@ -3,15 +3,25 @@ in highp vec3 pos_cs;
 in highp vec2 texture_coords;
 in highp vec3 dir_ws;
 
-uniform vec4 diffuse_colour;
-uniform int have_texture;
+UBO_LAYOUT(PHONG_UBO_BINDING_POINT_INDEX) uniform PhongUniforms
+{
+	MaterialData matdata;
+
+} mat_data;
+
+#define MAT_UNIFORM mat_data.matdata
+
+#if USE_BINDLESS_TEXTURES
+#define DIFFUSE_TEX MAT_UNIFORM.diffuse_tex
+#else
 uniform sampler2D diffuse_tex;
+#define DIFFUSE_TEX diffuse_tex
+#endif
+
 //uniform sampler2D noise_tex;
 uniform sampler2D blue_noise_tex;
 uniform sampler2D fbm_tex;
 uniform sampler2D cirrus_tex;
-uniform mat3 texture_matrix;
-uniform highp vec3 env_campos_ws;
 uniform sampler2D aurora_tex;
 
 
@@ -90,11 +100,14 @@ void main()
 {
 	// Col = spectral radiance * 1.0e-9
 	highp vec4 col;
-	if(have_texture != 0)
+	if((MAT_UNIFORM.flags & HAVE_TEXTURE_FLAG) != 0)
+	{
 		// Multiply x coord by 2 since we just have one half of the sphere encoded in the env map.
-		col = texture(diffuse_tex, (texture_matrix * vec3(texture_coords.x * 2.0, texture_coords.y, 1.0)).xy);
+		highp vec2 uv = vec2(texture_coords.x * 2.0, texture_coords.y);
+		col = texture(DIFFUSE_TEX, MAT_UNIFORM.texture_upper_left_matrix_col0 * uv.x + MAT_UNIFORM.texture_upper_left_matrix_col1 * uv.y + MAT_UNIFORM.texture_matrix_translation);
+	}
 	else
-		col = diffuse_colour * 1.0e-9f;
+		col = MAT_UNIFORM.diffuse_colour * 1.0e-9f;
 
 #if RENDER_SUN_AND_SKY
 	// Render sun
@@ -119,8 +132,8 @@ void main()
 		// NOTE: code duplicated in water_frag_shader
 		float min_aurora_z = 1000.0;
 		float max_aurora_z = 8000.0;
-		float aurora_start_ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, min_aurora_z);
-		float aurora_end_ray_t = rayPlaneIntersect(env_campos_ws, dir_ws, max_aurora_z);
+		float aurora_start_ray_t = rayPlaneIntersect(mat_common_campos_ws.xyz, dir_ws, min_aurora_z);
+		float aurora_end_ray_t = rayPlaneIntersect(mat_common_campos_ws.xyz, dir_ws, max_aurora_z);
 
 		int num_steps = 32;
 		float t_step = min(600.0, (aurora_end_ray_t - aurora_start_ray_t) / float(num_steps));
@@ -138,7 +151,7 @@ void main()
 		for(int i=0; i<num_steps; ++i)
 		{
 			float ray_t = aurora_start_ray_t + t_offset + t_step * float(i);
-			vec3 p = env_campos_ws + dir_ws * ray_t;
+			vec3 p = mat_common_campos_ws.xyz + dir_ws * ray_t;
 
 			vec3 p_as = vec3(500.0 + dot(p, aurora_right), dot(p, aurora_forw), dot(p, aurora_up));
 
@@ -175,10 +188,10 @@ void main()
 #if VOLUMETRIC_CLOUDS
 	// The cumulus layer is raymarched by the volumetric cloud pass and composited over this, so all the sky
 	// shader draws here is the cirrus.
-	float cloudfrac    = getCirrusCloudFrac(env_campos_ws, dir_ws, time, fbm_tex, cirrus_tex);
+	float cloudfrac    = getCirrusCloudFrac(mat_common_campos_ws.xyz, dir_ws, time, fbm_tex, cirrus_tex);
 	float cumulus_edge = 0.0;
 #else
-	vec2 cloudfrac_cumulus_edge = getCloudFrac(env_campos_ws, dir_ws, time, fbm_tex, cirrus_tex);
+	vec2 cloudfrac_cumulus_edge = getCloudFrac(mat_common_campos_ws.xyz, dir_ws, time, fbm_tex, cirrus_tex);
 	float cloudfrac    = cloudfrac_cumulus_edge.x;
 	float cumulus_edge = cloudfrac_cumulus_edge.y;
 #endif

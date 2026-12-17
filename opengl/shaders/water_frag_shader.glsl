@@ -61,9 +61,6 @@ SSBO_LAYOUT(PHONG_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PhongUniforms
 
 #define MAT_UNIFORM					material_data[MAT_INDEX]
 
-#define DIFFUSE_TEX					MAT_UNIFORM.diffuse_tex
-#define EMISSION_TEX				MAT_UNIFORM.emission_tex
-
 //----------------------------------------------------------------------------------------------------------------------------
 #else // else if !OB_AND_MAT_DATA_GPU_RESIDENT:
 
@@ -75,6 +72,9 @@ UBO_LAYOUT(PHONG_UBO_BINDING_POINT_INDEX) uniform PhongUniforms
 } mat_data;
 
 #define MAT_UNIFORM mat_data.matdata
+
+#endif // end if !OB_AND_MAT_DATA_GPU_RESIDENT
+//----------------------------------------------------------------------------------------------------------------------------
 
 
 #if !USE_BINDLESS_TEXTURES
@@ -90,9 +90,6 @@ uniform sampler2D emission_tex;
 #define DIFFUSE_TEX  diffuse_tex
 #define EMISSION_TEX emission_tex
 #endif
-
-#endif // end if !OB_AND_MAT_DATA_GPU_RESIDENT
-//----------------------------------------------------------------------------------------------------------------------------
 
 
 //#if USE_SSBOS

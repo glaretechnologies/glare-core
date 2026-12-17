@@ -33,10 +33,11 @@ SSBO_LAYOUT(PHONG_DATA_SSBO_BINDING_POINT_INDEX) readonly buffer PhongUniforms
 
 #define MAT_UNIFORM					material_data[MAT_INDEX]
 
+#if USE_BINDLESS_TEXTURES
 #define DIFFUSE_TEX					MAT_UNIFORM.diffuse_tex
-#define METALLIC_ROUGHNESS_TEX		MAT_UNIFORM.metallic_roughness_tex
-#define LIGHTMAP_TEX				MAT_UNIFORM.lightmap_tex
-#define EMISSION_TEX				MAT_UNIFORM.emission_tex
+#else
+#define DIFFUSE_TEX					diffuse_tex
+#endif
 
 
 //----------------------------------------------------------------------------------------------------------------------------

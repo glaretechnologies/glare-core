@@ -1391,6 +1391,9 @@ static Map2DRef loadAndBlendMaps(const std::string& path_0, const std::string& p
 }
 
 
+static int computeUniformFlagsForMat(const OpenGLMaterial& opengl_mat, const OpenGLMeshRenderData& mesh_data);
+
+
 // Load maps for sun direction
 void OpenGLEngine::loadMapsForSunDir()
 {
@@ -1481,9 +1484,13 @@ void OpenGLEngine::loadMapsForSunDir()
 		tex_params.use_mipmaps = false;
 		tex_params.wrapping = OpenGLTexture::Wrapping_MirroredRepeat; // We will use mirroring to reflect the one side of the sphere we have in the texture map.
 		this->current_scene->env_ob->materials[0].albedo_texture = getOrLoadOpenGLTextureForMap2D(OpenGLTextureKey("hi res env map" + toString(sun_theta)), *env_map, tex_params);
+		// TODO: Pass the T wrapping mode in at texture creation (e.g. a Wrapping_MirroredRepeatSClampT value in OpenGLTexture::Wrapping) instead of calling setTWrappingEnabled()
+		// afterwards.  With bindless textures, sampler state can't be changed once a texture has a bindless handle, and getOrLoadOpenGLTextureForMap2D() can return a cached
+		// texture that already has one, so this call gives GL_INVALID_OPERATION.  cloud_env_texture does the same thing (Wrapping_Repeat + setTWrappingEnabled(false)).
 		this->current_scene->env_ob->materials[0].albedo_texture->setTWrappingEnabled(false); // Disable wrapping in vertical direction to avoid grey dot straight up.
 
 		this->current_scene->env_ob->materials[0].tex_matrix = Matrix2f(-1 / Maths::get2Pi<float>(), 0, 0, 1 / Maths::pi<float>());
+		this->current_scene->env_ob->materials[0].uniform_flags = computeUniformFlagsForMat(this->current_scene->env_ob->materials[0], *this->current_scene->env_ob->mesh_data);
 	}
 
 	current_scene->loaded_maps_for_sun_dir = true;
@@ -1530,6 +1537,7 @@ void OpenGLEngine::setEnvMat(const OpenGLMaterial& env_mat_)
 	this->current_scene->env_ob->materials[0] = env_mat_;
 	if(this->current_scene->env_ob->materials[0].shader_prog.isNull())
 		this->current_scene->env_ob->materials[0].shader_prog = env_prog;
+	this->current_scene->env_ob->materials[0].uniform_flags = computeUniformFlagsForMat(this->current_scene->env_ob->materials[0], *this->current_scene->env_ob->mesh_data);
 
 	rebuildDenormalisedDrawData(*this->current_scene->env_ob);
 }
@@ -1601,10 +1609,6 @@ void OpenGLEngine::getUniformLocations(Reference<OpenGLProgram>& prog)
 	prog->uniform_locations.cosine_env_tex_location			= prog->getUniformLocation("cosine_env_tex");
 	prog->uniform_locations.probe_irradiance_tex_location	= prog->getUniformLocation("probe_irradiance_tex");
 
-	prog->uniform_locations.env_diffuse_colour_location		= prog->getUniformLocation("diffuse_colour");
-	prog->uniform_locations.env_have_texture_location		= prog->getUniformLocation("have_texture");
-	prog->uniform_locations.env_texture_matrix_location		= prog->getUniformLocation("texture_matrix");
-	prog->uniform_locations.env_campos_ws_location			= prog->getUniformLocation("env_campos_ws");
 	prog->uniform_locations.specular_env_tex_location		= prog->getUniformLocation("specular_env_tex");
 	prog->uniform_locations.lightmap_tex_location			= prog->getUniformLocation("lightmap_tex");
 	prog->uniform_locations.fbm_tex_location				= prog->getUniformLocation("fbm_tex");
@@ -2257,16 +2261,18 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		if(working_SSBO_support)
 			ob_data_gpu_resident = true;
 
-		// Keep both material data and per-object data GPU-resident if we have bindless textures and SSBOs. (GPU-resident materials require bindless textures currently)
-		if(use_bindless_textures && working_SSBO_support)
+		// Keep material data (and joint matrices) GPU-resident as well if we can use SSBOs.
+		// With bindless textures, the texture handles are in the material data.  Without, textures are bound to texture units for each draw.
+		if(working_SSBO_support)
 		{
 			assert(ob_data_gpu_resident);
 			use_ob_and_mat_data_gpu_resident = true;
 		}
 
 		// Use multi-draw-indirect if allowed in the options and if supported.
-		// Our multi-draw-indirect code uses GPU-resident object and material data and gl_DrawID, which requires GLSL 4.60 (or ARB_shader_draw_parameters)
-		if(settings.allow_multi_draw_indirect && gl3wIsSupported(4, 6) && use_ob_and_mat_data_gpu_resident)
+		// Our multi-draw-indirect code uses GPU-resident object and material data, bindless textures (since textures can't be bound between the draws of one call),
+		// and gl_DrawID, which requires GLSL 4.60 (or ARB_shader_draw_parameters)
+		if(settings.allow_multi_draw_indirect && gl3wIsSupported(4, 6) && use_ob_and_mat_data_gpu_resident && use_bindless_textures)
 			use_multi_draw_indirect = true;
 #endif
 
@@ -2423,7 +2429,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 					phong_buffer_free_indices.insert((int)i);
 			}
 
-			// Allocate joint matrices SSBO for MDI
+			// Allocate joint matrices SSBO
 			{
 				joint_matrices_ssbo = new SSBO();
 				const size_t num_items = 1 << 14;
@@ -2514,41 +2520,44 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 			// Bind phong data SSBO
 			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, /*binding point=*/PHONG_DATA_SSBO_BINDING_POINT_INDEX, this->phong_buffer->handle);
 
+			if(use_multi_draw_indirect)
+			{
 #if USE_DRAW_INDIRECT_BUFFER_FOR_MDI
-			draw_indirect_buffer = new DrawIndirectBuffer();
-			draw_indirect_buffer->allocate(sizeof(DrawElementsIndirectCommand) * MAX_BUFFERED_DRAW_COMMANDS/* * 3*/); // For circular buffer use, allocate an extra factor of space (3) in the buffer.
-			draw_indirect_buffer->unbind();
+				draw_indirect_buffer = new DrawIndirectBuffer();
+				draw_indirect_buffer->allocate(sizeof(DrawElementsIndirectCommand) * MAX_BUFFERED_DRAW_COMMANDS/* * 3*/); // For circular buffer use, allocate an extra factor of space (3) in the buffer.
+				draw_indirect_buffer->unbind();
 #endif
 
 #if USE_CIRCULAR_BUFFERS_FOR_MDI
-			draw_indirect_buffer->bind();
-			draw_indirect_circ_buf.init(
-				glMapBufferRange(GL_DRAW_INDIRECT_BUFFER, /*offset=*/0, /*length=*/draw_indirect_buffer->byteSize(), GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT),
-				draw_indirect_buffer->byteSize()
-			);
-			draw_indirect_buffer->unbind();
+				draw_indirect_buffer->bind();
+				draw_indirect_circ_buf.init(
+					glMapBufferRange(GL_DRAW_INDIRECT_BUFFER, /*offset=*/0, /*length=*/draw_indirect_buffer->byteSize(), GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT),
+					draw_indirect_buffer->byteSize()
+				);
+				draw_indirect_buffer->unbind();
 #endif
 
-			draw_commands_buffer.resizeNoCopy(MAX_BUFFERED_DRAW_COMMANDS);
+				draw_commands_buffer.resizeNoCopy(MAX_BUFFERED_DRAW_COMMANDS);
 
-			ob_and_mat_indices_ssbo = new SSBO();
-			ob_and_mat_indices_ssbo->allocate((sizeof(int) * OB_AND_MAT_INDICES_STRIDE) * MAX_BUFFERED_DRAW_COMMANDS, /*map_memory=*/false);
-			//ob_and_mat_indices_ssbo->allocateForMapping((sizeof(int) * 4) * MAX_BUFFERED_DRAW_COMMANDS * 3);
-			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, /*binding point=*/OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX, this->ob_and_mat_indices_ssbo->handle);
+				ob_and_mat_indices_ssbo = new SSBO();
+				ob_and_mat_indices_ssbo->allocate((sizeof(int) * OB_AND_MAT_INDICES_STRIDE) * MAX_BUFFERED_DRAW_COMMANDS, /*map_memory=*/false);
+				//ob_and_mat_indices_ssbo->allocateForMapping((sizeof(int) * 4) * MAX_BUFFERED_DRAW_COMMANDS * 3);
+				glBindBufferBase(GL_SHADER_STORAGE_BUFFER, /*binding point=*/OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX, this->ob_and_mat_indices_ssbo->handle);
 
-			ob_and_mat_indices_buffer.resizeNoCopy(OB_AND_MAT_INDICES_STRIDE * MAX_BUFFERED_DRAW_COMMANDS);
+				ob_and_mat_indices_buffer.resizeNoCopy(OB_AND_MAT_INDICES_STRIDE * MAX_BUFFERED_DRAW_COMMANDS);
 
 #if USE_CIRCULAR_BUFFERS_FOR_MDI
-			ob_and_mat_indices_ssbo->bind();
-			ob_and_mat_indices_circ_buf.init(
-				glMapBufferRange(GL_SHADER_STORAGE_BUFFER, /*offset=*/0, /*length=*/ob_and_mat_indices_ssbo->byteSize(), GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT),
-				ob_and_mat_indices_ssbo->byteSize()
-			);
+				ob_and_mat_indices_ssbo->bind();
+				ob_and_mat_indices_circ_buf.init(
+					glMapBufferRange(GL_SHADER_STORAGE_BUFFER, /*offset=*/0, /*length=*/ob_and_mat_indices_ssbo->byteSize(), GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT),
+					ob_and_mat_indices_ssbo->byteSize()
+				);
 
-			GLint alignment;
-			glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
-			printVar(alignment);
+				GLint alignment;
+				glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
+				printVar(alignment);
 #endif
+			} // end if(use_multi_draw_indirect)
 		}
 
 
@@ -3282,12 +3291,18 @@ OpenGLProgramRef OpenGLEngine::buildEnvProgram()
 		/*wait for build to complete=*/true
 	);
 	addProgram(new_env_prog);
+	new_env_prog->uses_phong_uniforms = true;
 
 	getUniformLocations(new_env_prog);
 	setStandardTextureUnitUniformsForProgram(*new_env_prog);
 
+	checkUniformBlockSize(new_env_prog, "PhongUniforms", sizeof(PhongUniforms));
+
 	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(new_env_prog, "PhongUniforms",				PHONG_UBO_BINDING_POINT_INDEX);
 		bindUniformBlockToProgram(new_env_prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	}
 
 	return new_env_prog;
 }
@@ -5046,7 +5061,9 @@ void OpenGLEngine::rebuildDenormalisedDrawData(GLObject& object)
 			(mat.shader_prog->isBuilt()      ? PROGRAM_FINISHED_BUILDING_BITFLAG : 0);
 
 		//assert(mat.material_data_index != -1);
-		if(use_ob_and_mat_data_gpu_resident && mat.shader_prog->supports_gpu_resident)
+		// With GPU-resident material data and bindless textures, drawing doesn't need the OpenGLMaterial, so store the material data index directly.
+		// Without bindless textures, the OpenGLMaterial is needed to bind its textures, so store the index into object.materials.
+		if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && mat.shader_prog->supports_gpu_resident)
 			object.batch_draw_info[i].material_data_or_mat_index = mat.material_data_index;
 		else
 			object.batch_draw_info[i].material_data_or_mat_index = use_src_batches[i].material_index;
@@ -5141,7 +5158,7 @@ void OpenGLEngine::rebuildObjectProbeCaptureBatches(GLObject& object)
 			PROGRAM_FINISHED_BUILDING_BITFLAG;
 
 		assert((mat.material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-		if(use_ob_and_mat_data_gpu_resident && prog->supports_gpu_resident)
+		if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
 			info.material_data_or_mat_index = mat.material_data_index;
 		else
 			info.material_data_or_mat_index = mat_index;
@@ -5218,7 +5235,7 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 						(prev_depth_prog->isBuilt()             ? PROGRAM_FINISHED_BUILDING_BITFLAG  : 0);
 
 					assert((object.materials[current_batch.material_index].material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-					if(use_ob_and_mat_data_gpu_resident && prev_depth_prog->supports_gpu_resident)
+					if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prev_depth_prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
 						object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = object.materials[current_batch.material_index].material_data_index;
 					else
 						object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = current_batch.material_index;
@@ -5251,7 +5268,7 @@ void OpenGLEngine::rebuildObjectDepthDrawBatches(GLObject& object)
 				(prev_depth_prog->isBuilt()             ? PROGRAM_FINISHED_BUILDING_BITFLAG          : 0);
 
 			assert((object.materials[current_batch.material_index].material_data_index != -1) || !use_ob_and_mat_data_gpu_resident);
-			if(use_ob_and_mat_data_gpu_resident && prev_depth_prog->supports_gpu_resident)
+			if(use_ob_and_mat_data_gpu_resident && use_bindless_textures && prev_depth_prog->supports_gpu_resident) // See comment in rebuildDenormalisedDrawData()
 				object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = object.materials[current_batch.material_index].material_data_index;
 			else
 				object.depth_draw_batches[dest_batch_i].material_data_or_mat_index = current_batch.material_index;
@@ -7384,12 +7401,18 @@ OpenGLProgramRef OpenGLEngine::buildProbeCaptureEnvProgram()
 		/*wait for build to complete=*/true
 	);
 	addProgram(prog);
+	prog->uses_phong_uniforms = true;
 
 	getUniformLocations(prog);
 	setStandardTextureUnitUniformsForProgram(*prog);
 
+	checkUniformBlockSize(prog, "PhongUniforms", sizeof(PhongUniforms));
+
 	if(!binding_point_layout_qualifier_support)
-		bindUniformBlockToProgram(prog, "MaterialCommonUniforms", MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	{
+		bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",	MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+	}
 
 	return prog;
 }
@@ -10571,6 +10594,24 @@ void OpenGLEngine::drawBackgroundEnvMap(const Matrix4f& view_matrix, const Matri
 			const bool program_changed = checkUseProgram(current_scene->env_ob->materials[0].shader_prog.ptr());
 			if(program_changed)
 				setSharedUniformsForProg(*current_scene->env_ob->materials[0].shader_prog, world_to_camera_space_no_translation, use_proj_mat);
+
+			// The probe capture variant has the sun and cloud code compiled out, so it has no fbm or cirrus samplers.
+			if(current_scene->env_ob->materials[0].shader_prog.ptr() == this->env_prog.ptr())
+			{
+				if(settings.render_sun_and_clouds)
+				{
+					assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.fbm_tex_location) == FBM_TEXTURE_UNIT_INDEX);
+					if(this->cirrus_tex.nonNull())
+						assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.cirrus_tex_location) == CIRRUS_TEX_TEXTURE_UNIT_INDEX);
+				}
+			}
+			assert(getBoundTexture2D(BLUE_NOISE_TEXTURE_UNIT_INDEX) == blue_noise_tex->texture_handle);
+			assert(getBoundTexture2D(FBM_TEXTURE_UNIT_INDEX) == fbm_tex->texture_handle);
+			if(this->cirrus_tex.nonNull())
+				assert(getBoundTexture2D(CIRRUS_TEX_TEXTURE_UNIT_INDEX) == cirrus_tex->texture_handle);
+			if(this->aurora_tex.nonNull())
+				assert(getBoundTexture2D(AURORA_TEXTURE_UNIT_INDEX) == aurora_tex->texture_handle);
+
 			bindMeshData(*current_scene->env_ob->mesh_data);
 			drawBatch(*current_scene->env_ob, current_scene->env_ob->materials[0], *current_scene->env_ob->materials[0].shader_prog, *current_scene->env_ob->mesh_data, current_scene->env_ob->mesh_data->batches[0], /*batch_index=*/0);
 			
@@ -13702,6 +13743,10 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 			indices.material_index = opengl_mat.material_data_index;
 			indices.joints_base_index = ob.joint_matrices_base_index;
 			this->ob_joint_and_mat_indices_uniform_buf_ob->updateData(/*dest offset=*/0, &indices, sizeof(ObJointAndMatIndicesStruct));
+
+			// Without bindless textures, the material data doesn't contain the textures, so bind them to texture units.  (MDI requires bindless textures.)
+			if(!use_bindless_textures && shader_prog->uses_phong_uniforms)
+				bindTexturesForPhongProg(opengl_mat);
 		}
 	}
 	else if(shader_prog->uses_phong_uniforms)
@@ -13727,55 +13772,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const OpenGLMaterial& opengl_ma
 
 		if(!use_bindless_textures)
 			bindTexturesForPhongProg(opengl_mat);
-	}
-	// Either the normal env program, or the sun-less variant used when capturing probes.  The uniform locations
-	// are read from shader_prog rather than from members on the engine, since they differ between the two.
-	else if((shader_prog == this->env_prog.getPointer()) || (shader_prog == this->probe_capture_env_prog.getPointer()))
-	{
-		glUniform4f(shader_prog->uniform_locations.env_diffuse_colour_location, opengl_mat.albedo_linear_rgb.r, opengl_mat.albedo_linear_rgb.g, opengl_mat.albedo_linear_rgb.b, 1.f);
-		glUniform1i(shader_prog->uniform_locations.env_have_texture_location, opengl_mat.albedo_texture.nonNull() ? 1 : 0);
-		const Vec4f campos_ws = current_scene->cam_to_world.getColumn(3);
-		glUniform3fv(shader_prog->uniform_locations.env_campos_ws_location, 1, campos_ws.x);
-		if(shader_prog->time_loc >= 0)
-			glUniform1f(shader_prog->time_loc, this->current_time);
-
-		if(opengl_mat.albedo_texture.nonNull())
-		{
-			const GLfloat tex_elems[9] = {
-				opengl_mat.tex_matrix.e[0], opengl_mat.tex_matrix.e[2], 0,
-				opengl_mat.tex_matrix.e[1], opengl_mat.tex_matrix.e[3], 0,
-				opengl_mat.tex_translation.x, opengl_mat.tex_translation.y, 1
-			};
-			glUniformMatrix3fv(shader_prog->uniform_locations.env_texture_matrix_location, /*count=*/1, /*transpose=*/false, tex_elems);
-
-			bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX);
-		}
-
-		// There seems to be an Emscripten bug where sometimes the uniform values gets changed.  Just set it every frame as a workaround.
-#if EMSCRIPTEN
-		doSetStandardTextureUnitUniformsForBoundProgram(*shader_prog);
-#endif
-
-		// The probe capture variant has the sun and cloud code compiled out, so it has no fbm or cirrus samplers.
-		if(shader_prog == this->env_prog.getPointer())
-		{
-			//assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.blue_noise_tex_location) == BLUE_NOISE_TEXTURE_UNIT_INDEX);
-			assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.diffuse_tex_location) == DIFFUSE_TEXTURE_UNIT_INDEX);
-			if(settings.render_sun_and_clouds)
-			{
-				assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.fbm_tex_location) == FBM_TEXTURE_UNIT_INDEX);
-				if(this->cirrus_tex.nonNull())
-					assert(getIntUniformVal(*env_prog, this->env_prog->uniform_locations.cirrus_tex_location) == CIRRUS_TEX_TEXTURE_UNIT_INDEX);
-			}
-		}
-
-		assert(getBoundTexture2D(BLUE_NOISE_TEXTURE_UNIT_INDEX) == blue_noise_tex->texture_handle);
-		assert(getBoundTexture2D(FBM_TEXTURE_UNIT_INDEX) == fbm_tex->texture_handle);
-
-		if(this->cirrus_tex.nonNull())
-			assert(getBoundTexture2D(CIRRUS_TEX_TEXTURE_UNIT_INDEX) == cirrus_tex->texture_handle);
-		if(this->aurora_tex.nonNull())
-			assert(getBoundTexture2D(AURORA_TEXTURE_UNIT_INDEX) == aurora_tex->texture_handle);
 	}
 	else if(shader_prog->is_depth_draw)
 	{
@@ -13952,8 +13948,28 @@ void OpenGLEngine::drawBatchWithDenormalisedData(const GLObject& ob, const GLObj
 		{
 			ObJointAndMatIndicesStruct indices;
 			indices.per_ob_data_index = ob.per_ob_vert_data_index;
-			indices.material_index = batch.material_data_or_mat_index;
 			indices.joints_base_index = ob.joint_matrices_base_index;
+
+			if(use_bindless_textures)
+			{
+				indices.material_index = batch.material_data_or_mat_index; // With bindless textures, material_data_or_mat_index is the material data index.  See rebuildDenormalisedDrawData().
+			}
+			else
+			{
+				// Without bindless textures, material_data_or_mat_index is the index into ob.materials, and the material data doesn't contain the textures, so bind them to texture units.
+				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index];
+				indices.material_index = opengl_mat.material_data_index;
+
+				const OpenGLProgram* const prog = this->prog_vector[batch.getProgramIndex()].ptr();
+				if(prog->uses_phong_uniforms)
+					bindTexturesForPhongProg(opengl_mat);
+				else if(prog->is_depth_draw && prog->depth_draw_samples_diffuse_tex)
+				{
+					assert(opengl_mat.albedo_texture.nonNull()); // The depth shader samples the diffuse texture, so the material must have one.
+					bindTextureToPhongTextureUnit(*opengl_mat.albedo_texture, DIFFUSE_TEXTURE_UNIT_INDEX); // Batches using this prog aren't merged, so this batch has a single material.
+				}
+			}
+
 			this->ob_joint_and_mat_indices_uniform_buf_ob->updateData(/*dest offset=*/0, &indices, sizeof(ObJointAndMatIndicesStruct));
 		}
 		else
