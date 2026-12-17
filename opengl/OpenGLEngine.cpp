@@ -13808,10 +13808,9 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 			}
 
 		
-			// Set material uniforms.  NOTE: Setting the uniforms manually in this way (switching on shader program) is obviously quite hacky.  Improve.
+			// Set material uniforms.
 			if(prog->uses_phong_uniforms)
 			{
-				//assert(batch.material_data_or_mat_index == ob.getUsedBatches()[batch_index].material_index);
 				const OpenGLMaterial& opengl_mat = ob.materials[batch.material_data_or_mat_index]; // This is the non-MDI case, so material_data_or_mat_index is the index into ob.materials
 
 				PhongUniforms uniforms;
@@ -13837,9 +13836,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 			}
 			else if(prog->is_depth_draw)
 			{
-				// Slow, non-MDI path:
-				assert(!use_multi_draw_indirect); // If multi-draw-indirect was enabled, depth-draw mats would be handled in (use_MDI_and_prog_supports_MDI) branch.
-
 				if(prog->depth_draw_reads_depth_uniforms)
 				{
 					assert(batch.material_data_or_mat_index == ob.depth_draw_batches[batch_index].material_data_or_mat_index);
@@ -13937,16 +13933,11 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 		assert(ob.indices_vbo_handle_offset == ob.mesh_data->indices_vbo_handle.offset);
 		assert(ob.vbo_handle_base_vertex == (uint32)ob.mesh_data->vbo_handle.base_vertex);
 
+		const size_t total_buffer_offset = ob.indices_vbo_handle_offset + prim_start_offset;
 		if(ob.instance_matrix_vbo.nonNull() && ob.num_instances_to_draw > 0)
-		{
-			const size_t total_buffer_offset = ob.indices_vbo_handle_offset + prim_start_offset;
 			drawElementsInstancedBaseVertex(GL_TRIANGLES, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, (uint32)ob.num_instances_to_draw, ob.vbo_handle_base_vertex);
-		}
 		else
-		{
-			const size_t total_buffer_offset = ob.indices_vbo_handle_offset + prim_start_offset;
 			drawElementsBaseVertex(GL_TRIANGLES, (GLsizei)num_indices, index_type, (void*)total_buffer_offset, ob.vbo_handle_base_vertex);
-		}
 	}
 	else // else if use_MDI_for_batch:
 	{
@@ -13988,9 +13979,6 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 		doCheck((ob.per_ob_vert_data_index >= 0) && ((size_t)ob.per_ob_vert_data_index < this->per_ob_vert_data_buffer->byteSize() / sizeof(PerObjectVertUniforms)));
 		doCheck((batch.material_data_or_mat_index >= 0) && ((size_t)batch.material_data_or_mat_index < this->phong_buffer->byteSize() / sizeof(PhongUniforms)));
 #ifndef NDEBUG
-		//const OpenGLMaterial& opengl_mat = ob.materials[is_depth_draw ? ob.depth_draw_batch_material_indices[batch_index] : ob.mesh_data->batches[batch_index].material_index];
-		//assert(batch.material_data_index == opengl_mat.material_data_index);
-
 		if(ob.mesh_data->usesSkinning())
 			doCheck(ob.joint_matrices_base_index >= 0 && (size_t)ob.joint_matrices_base_index < this->joint_matrices_ssbo->byteSize() / sizeof(Matrix4f));
 #endif
@@ -14002,14 +13990,7 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 
 		num_draw_commands++;
 
-		//conPrint("   appended draw call.");
-
-		//const size_t max_contiguous_draws_remaining_a = draw_indirect_circ_buf.contiguousBytesRemaining() / sizeof(DrawElementsIndirectCommand);
-		//const size_t max_contiguous_draws_remaining_b = ob_and_mat_indices_circ_buf.contiguousBytesRemaining() / (sizeof(int) * 4);
-		//assert(max_contiguous_draws_remaining_a == max_contiguous_draws_remaining_b);
-		//assert(max_contiguous_draws_remaining_b >= 1);
-
-		if((num_draw_commands == MAX_BUFFERED_DRAW_COMMANDS) /*(draw_commands.size() >= max_contiguous_draws_remaining_b)*/ || (instance_count > 1))
+		if((num_draw_commands == MAX_BUFFERED_DRAW_COMMANDS) || (instance_count > 1))
 			submitBufferedDrawCommands();
 	}
 
