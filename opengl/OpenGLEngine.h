@@ -136,6 +136,7 @@ public:
 		overlay_target_is_nonlinear(true),
 		overlay_show_just_tex_rgb(false),
 		overlay_show_just_tex_w(false),
+		overlay_show_ssr_trace_class(false),
 		draw_into_depth_buffer(false),
 		auto_assign_shader(true),
 		begin_fade_out_distance(100.f),
@@ -182,6 +183,7 @@ public:
 	bool overlay_target_is_nonlinear;
 	bool overlay_show_just_tex_rgb;
 	bool overlay_show_just_tex_w;
+	bool overlay_show_ssr_trace_class; // Debug view of the SSR trace output: colours each texel by whether its trace hit, went out over the sky, or is unknown.  See overlay_frag_shader.glsl.
 
 	bool auto_assign_shader; // If true, assign a shader prog in assignShaderProgToMaterial(), e.g. when object is added or objectMaterialsUpdated() is called.  True by default.
 

@@ -122,6 +122,7 @@ Copyright Glare Technologies Limited 2023 -
 #define OVERLAY_TARGET_IS_NONLINEAR_FLAG	2
 #define OVERLAY_SHOW_JUST_TEX_RGB_FLAG		4
 #define OVERLAY_SHOW_JUST_TEX_W_FLAG		8
+#define OVERLAY_SHOW_SSR_TRACE_CLASS_FLAG	16
 
 
 
@@ -4276,7 +4277,7 @@ void OpenGLScene::createSSAOTextures(OpenGLEngine* engine, bool normal_texture_i
 		OpenGLTextureFormat::Format_RGBA_Linear_Half, OpenGLTexture::Filtering_Nearest, OpenGLTexture::Wrapping_Clamp, /*has_mipmaps=*/false, /*MSAA_samples=*/1);
 	blurred_ssao_texture_x->setDebugName("blurred_ssao_texture_x");
 
-	// rgb = SSR hit colour, w = width in texels of the reflected lobe for a hit (see reflectionLobeWidth() in compute_ssao_frag_shader.glsl), or -1 for a miss.
+	// rgb = SSR hit colour, w = width in texels of the reflected lobe for a hit (see reflectionLobeWidth() in compute_ssao_frag_shader.glsl), or for a miss, -1 if the ray went out over the sky, -2 if unknown.
 	ssao_specular_texture = new OpenGLTexture(prepass_xres, prepass_yres, engine, /*data=*/ArrayRef<uint8>(),
 		OpenGLTextureFormat::Format_RGBA_Linear_Half/*col_buffer_format*/, OpenGLTexture::Filtering_Nearest, OpenGLTexture::Wrapping_Clamp, /*has_mipmaps=*/false, /*MSAA_samples=*/1);
 	ssao_specular_texture->setDebugName("ssao_specular_texture");
@@ -12847,11 +12848,12 @@ void OpenGLEngine::drawOutlinesAroundSelectedObjects()
 
 			glUniform4f(overlay_diffuse_colour_location, 1, 1, 1, 1);
 			glUniformMatrix4fv(opengl_mat.shader_prog->model_matrix_loc, 1, false, /*ob->*/ob_to_world_matrix.e);
-			const int overlay_flags = 
-				(opengl_mat.albedo_texture              ? OVERLAY_HAVE_TEXTURE_FLAG        : 0) |
-				(opengl_mat.overlay_target_is_nonlinear ? OVERLAY_TARGET_IS_NONLINEAR_FLAG : 0) |
-				(opengl_mat.overlay_show_just_tex_rgb   ? OVERLAY_SHOW_JUST_TEX_RGB_FLAG   : 0) |
-				(opengl_mat.overlay_show_just_tex_w     ? OVERLAY_SHOW_JUST_TEX_W_FLAG     : 0);
+			const int overlay_flags =
+				(opengl_mat.albedo_texture               ? OVERLAY_HAVE_TEXTURE_FLAG         : 0) |
+				(opengl_mat.overlay_target_is_nonlinear  ? OVERLAY_TARGET_IS_NONLINEAR_FLAG  : 0) |
+				(opengl_mat.overlay_show_just_tex_rgb    ? OVERLAY_SHOW_JUST_TEX_RGB_FLAG    : 0) |
+				(opengl_mat.overlay_show_just_tex_w      ? OVERLAY_SHOW_JUST_TEX_W_FLAG      : 0) |
+				(opengl_mat.overlay_show_ssr_trace_class ? OVERLAY_SHOW_SSR_TRACE_CLASS_FLAG : 0);
 			glUniform1i(this->overlay_flags_location, overlay_flags);
 
 			const Matrix3f identity = Matrix3f::identity();
@@ -12943,11 +12945,12 @@ void OpenGLEngine::drawUIOverlayObjects(const Matrix4f& reverse_z_matrix)
 			const Matrix4f ob_to_cam = reverse_z_matrix * current_scene->overlay_world_to_camera_space_matrix * ob->ob_to_world_matrix;
 
 			glUniformMatrix4fv(opengl_mat.shader_prog->model_matrix_loc, 1, false, ob_to_cam.e);
-			const int overlay_flags = 
-				(opengl_mat.albedo_texture              ? OVERLAY_HAVE_TEXTURE_FLAG        : 0) |
-				(opengl_mat.overlay_target_is_nonlinear ? OVERLAY_TARGET_IS_NONLINEAR_FLAG : 0) |
-				(opengl_mat.overlay_show_just_tex_rgb   ? OVERLAY_SHOW_JUST_TEX_RGB_FLAG   : 0) |
-				(opengl_mat.overlay_show_just_tex_w     ? OVERLAY_SHOW_JUST_TEX_W_FLAG     : 0);
+			const int overlay_flags =
+				(opengl_mat.albedo_texture               ? OVERLAY_HAVE_TEXTURE_FLAG         : 0) |
+				(opengl_mat.overlay_target_is_nonlinear  ? OVERLAY_TARGET_IS_NONLINEAR_FLAG  : 0) |
+				(opengl_mat.overlay_show_just_tex_rgb    ? OVERLAY_SHOW_JUST_TEX_RGB_FLAG    : 0) |
+				(opengl_mat.overlay_show_just_tex_w      ? OVERLAY_SHOW_JUST_TEX_W_FLAG      : 0) |
+				(opengl_mat.overlay_show_ssr_trace_class ? OVERLAY_SHOW_SSR_TRACE_CLASS_FLAG : 0);
 			glUniform1i(this->overlay_flags_location, overlay_flags);
 
 			glUniform2f(overlay_clip_min_coords_location, ob->clip_region.getMin().x, ob->clip_region.getMin().y);
@@ -14707,7 +14710,9 @@ static const char* debug_pass_view_names[] = {
 	"specular refl roughness * trace dist",
 	"cloud_texture",
 	"cloud_env_texture",
-	"blurred specular"
+	"blurred specular",
+	"blurred specular coverage",
+	"specular trace hit/miss (green = hit, blue = sky miss, red = unknown miss)"
 };
 
 const char** OpenGLEngine::getDebugPassViewNames() const
@@ -14724,8 +14729,9 @@ size_t OpenGLEngine::getDebugPassViewNamesSize() const
 
 void OpenGLEngine::setCurDebugTexIndex(int index)
 {
-	large_debug_overlay_ob->material.overlay_show_just_tex_rgb = false;
-	large_debug_overlay_ob->material.overlay_show_just_tex_w   = false;
+	large_debug_overlay_ob->material.overlay_show_just_tex_rgb    = false;
+	large_debug_overlay_ob->material.overlay_show_just_tex_w      = false;
+	large_debug_overlay_ob->material.overlay_show_ssr_trace_class = false;
 
 	if(index == 0)
 	{
@@ -14803,6 +14809,18 @@ void OpenGLEngine::setCurDebugTexIndex(int index)
 			// blurred specular refl
 			large_debug_overlay_ob->material.albedo_texture = current_scene->blurred_ssao_specular_texture;
 			large_debug_overlay_ob->material.overlay_show_just_tex_rgb = true;
+		}
+		else if(index == 12)
+		{
+			// blurred specular coverage: white = SSR hits cover the whole reflected lobe, black = the env map is used.
+			large_debug_overlay_ob->material.albedo_texture = current_scene->blurred_ssao_specular_texture;
+			large_debug_overlay_ob->material.overlay_show_just_tex_w = true;
+		}
+		else if(index == 13)
+		{
+			// specular trace hit/miss, before the blur.
+			large_debug_overlay_ob->material.albedo_texture = current_scene->ssao_specular_texture;
+			large_debug_overlay_ob->material.overlay_show_ssr_trace_class = true;
 		}
 	}
 }
