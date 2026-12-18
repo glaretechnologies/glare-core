@@ -3239,14 +3239,16 @@ void OpenGLEngine::finishBuildingProg(OpenGLProgram* prog)
 
 	prog->forceFinishLinkAndDoPostLinkCode();
 
-	if(prog->prog_name == "phong")
+	if(prog->key.program_name == ProgramKey::ProgramName_phong)
 		doPostBuildForPhongProgram(prog);
-	else if(prog->prog_name == "transparent")
+	else if(prog->key.program_name == ProgramKey::ProgramName_transparent)
 		doPostBuildForTransparentProgram(prog);
-	else if(prog->prog_name == "depth")
+	else if(prog->key.program_name == ProgramKey::ProgramName_depth)
 		doPostBuildForDepthDrawProgram(prog);
-	else if(prog->prog_name == "particle_draw")
+	else if(prog->key.program_name == ProgramKey::ProgramName_particle_draw)
 		doPostBuildForParticleDrawProgram(prog);
+	else if(prog->key.program_name == ProgramKey::ProgramName_participatingMedia || prog->key.program_name == ProgramKey::ProgramName_water)
+		doPostBuildForWaterOrParticipatingMediaProgram(prog);
 	else
 	{
 		// User-defined custom program
@@ -3890,12 +3892,15 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 			use_frag_defs += cloud_march_glsl; // Water marches the clouds itself.  Empty unless volumetric clouds are supported.
 		}
 
+		// Built asynchronously if possible; objects using the program aren't drawn until it has finished building.
+		const bool wait_for_build = !parallel_shader_compile_support;
+
 		OpenGLProgramRef prog = new OpenGLProgram(
 			toString(shader_name_prefix),
 			new OpenGLShader(shaders_dir + "/" + toString(shader_name_prefix) + "_vert_shader.glsl", version_directive, use_vert_defs, GL_VERTEX_SHADER),
 			new OpenGLShader(shaders_dir + "/" + toString(shader_name_prefix) + "_frag_shader.glsl", version_directive, use_frag_defs, GL_FRAGMENT_SHADER),
 			getAndIncrNextProgramIndex(),
-			/*wait for build to complete=*/true
+			wait_for_build
 		);
 		addProgram(prog);
 		prog->key = key;
@@ -3905,57 +3910,69 @@ OpenGLProgramRef OpenGLEngine::buildProgram(const string_view shader_name_prefix
 
 		progs[key] = prog;
 
-		getUniformLocations(prog);
-		setStandardTextureUnitUniformsForProgram(*prog);
-
-		// water_frag_shader.glsl only references CloudSettings when its WATER_RAYMARCH_CLOUDS define is on, so
-		// the block may have been optimised away.
-		if((shader_name_prefix == "water") && settings.volumetric_clouds_support &&
-			(glGetUniformBlockIndex(prog->program, "CloudSettings") != GL_INVALID_INDEX))
+		if(wait_for_build)
 		{
-			checkUniformBlockSize(prog, "CloudSettings", sizeof(CloudGPUSettings));
-			if(!binding_point_layout_qualifier_support)
-				bindUniformBlockToProgram(prog, "CloudSettings", CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+			prog->forceFinishLinkAndDoPostLinkCode();
+			doPostBuildForWaterOrParticipatingMediaProgram(prog);
 		}
-
-		// Check we got the size of our uniform blocks on the CPU side correct.
-		if(!use_ob_and_mat_data_gpu_resident)
-		{
-			checkUniformBlockSize(prog, "PhongUniforms",				sizeof(PhongUniforms));
-
-			if(!binding_point_layout_qualifier_support)
-				bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
-			bindPerObjectVertDataToProgram(prog);
-		}
-		else
-		{
-			if(!binding_point_layout_qualifier_support)
-			{
-				bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
-				//bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
-				bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
-				if(use_multi_draw_indirect)
-					bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
-				else
-					bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
-			}
-		}
-
-		if(!binding_point_layout_qualifier_support)
-		{
-			bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
-			bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
-		}
-
-		//if(light_buffer.nonNull())
-		//	bindShaderStorageBlockToProgram(prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
-		//else
-		//	bindUniformBlockToProgram(prog, "LightDataStorage",		LIGHT_DATA_UBO_BINDING_POINT_INDEX);
 
 		if(PRINT_PROG_BUILD_TIMES) conPrint("Built '" + toString(shader_name_prefix) + "' program.  Elapsed: " + timer.elapsedStringMSWIthNSigFigs(3) + ", key " + key.description());
 	}
 
 	return progs[key];
+}
+
+
+void OpenGLEngine::doPostBuildForWaterOrParticipatingMediaProgram(OpenGLProgramRef prog)
+{
+	ZoneScoped; // Tracy profiler
+
+	getUniformLocations(prog);
+	setStandardTextureUnitUniformsForProgram(*prog);
+
+	// water_frag_shader.glsl only references CloudSettings when its WATER_RAYMARCH_CLOUDS define is on, so
+	// the block may have been optimised away.
+	if((prog->key.program_name == ProgramKey::ProgramName_water) && settings.volumetric_clouds_support &&
+		(glGetUniformBlockIndex(prog->program, "CloudSettings") != GL_INVALID_INDEX))
+	{
+		checkUniformBlockSize(prog, "CloudSettings", sizeof(CloudGPUSettings));
+		if(!binding_point_layout_qualifier_support)
+			bindUniformBlockToProgram(prog, "CloudSettings", CLOUD_SETTINGS_UBO_BINDING_POINT_INDEX);
+	}
+
+	// Check we got the size of our uniform blocks on the CPU side correct.
+	if(!use_ob_and_mat_data_gpu_resident)
+	{
+		checkUniformBlockSize(prog, "PhongUniforms",				sizeof(PhongUniforms));
+
+		if(!binding_point_layout_qualifier_support)
+			bindUniformBlockToProgram(prog, "PhongUniforms",			PHONG_UBO_BINDING_POINT_INDEX);
+		bindPerObjectVertDataToProgram(prog);
+	}
+	else
+	{
+		if(!binding_point_layout_qualifier_support)
+		{
+			bindShaderStorageBlockToProgram(prog, "PerObjectVertUniforms",	PER_OB_VERT_DATA_SSBO_BINDING_POINT_INDEX);
+			//bindShaderStorageBlockToProgram(prog, "JointMatricesStorage",	JOINT_MATRICES_SSBO_BINDING_POINT_INDEX);
+			bindShaderStorageBlockToProgram(prog, "PhongUniforms",			PHONG_DATA_SSBO_BINDING_POINT_INDEX);
+			if(use_multi_draw_indirect)
+				bindShaderStorageBlockToProgram(prog, "ObAndMatIndicesStorage",	OB_AND_MAT_INDICES_SSBO_BINDING_POINT_INDEX);
+			else
+				bindUniformBlockToProgram(prog, "ObJointAndMatIndices",		OB_JOINT_AND_MAT_INDICES_UBO_BINDING_POINT_INDEX);
+		}
+	}
+
+	if(!binding_point_layout_qualifier_support)
+	{
+		bindUniformBlockToProgram(prog, "MaterialCommonUniforms",		MATERIAL_COMMON_UBO_BINDING_POINT_INDEX);
+		bindUniformBlockToProgram(prog, "SharedVertUniforms",			SHARED_VERT_UBO_BINDING_POINT_INDEX);
+	}
+
+	//if(light_buffer.nonNull())
+	//	bindShaderStorageBlockToProgram(prog, "LightDataStorage", LIGHT_DATA_SSBO_BINDING_POINT_INDEX);
+	//else
+	//	bindUniformBlockToProgram(prog, "LightDataStorage",		LIGHT_DATA_UBO_BINDING_POINT_INDEX);
 }
 
 
@@ -7467,13 +7484,14 @@ OpenGLProgramRef OpenGLEngine::buildParticleDrawProgram(const OpenGLProgramExtra
 	const std::string key_defs = preprocessorDefsForKey(ProgramKey(ProgramKey::ProgramName_blur_ssao, ProgramKeyArgs())); // Needed to define MATERIALISE_EFFECT to 0 etc. for frag_utils_glsl.
 
 	OpenGLProgramRef prog = new OpenGLProgram(
-		"particle_draw", // finishBuildingProg() matches on this name.
+		"particle_draw",
 		new OpenGLShader(shaders_dir + "/particle_vert_shader.glsl", version_directive, /*preprocessor defines=*/std::string(), GL_VERTEX_SHADER),
 		new OpenGLShader(shaders_dir + "/particle_frag_shader.glsl", version_directive, key_defs + preprocessor_defines_with_common_frag_structs, GL_FRAGMENT_SHADER),
 		getAndIncrNextProgramIndex(),
 		/*wait for build to complete=*/!parallel_shader_compile_support,
 		extra_args
 	);
+	prog->key = ProgramKey(ProgramKey::ProgramName_particle_draw, ProgramKeyArgs()); // finishBuildingProg() matches on key.program_name.
 	addProgram(prog);
 
 	if(prog->isBuilt()) // Else finishBuildingProg() does this once linking has finished.

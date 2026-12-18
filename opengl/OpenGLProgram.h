@@ -121,6 +121,7 @@ struct ProgramKey
 		ProgramName_final_imaging,
 		ProgramName_splat,
 		ProgramName_splat_resolve,
+		ProgramName_particle_draw,
 
 		ProgramName_unknown // Default value
 	};

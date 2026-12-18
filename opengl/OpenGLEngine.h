@@ -1661,6 +1661,7 @@ private:
 	OpenGLProgramRef buildFinalImagingProg();
 public:
 	OpenGLProgramRef buildProgram(const string_view shader_name_prefix, const ProgramKey& key); // Throws glare::Exception on shader compilation failure.
+	void doPostBuildForWaterOrParticipatingMediaProgram(OpenGLProgramRef prog);
 	uint32 getAndIncrNextProgramIndex() { return next_program_index++; }
 	void addProgram(OpenGLProgramRef);
 
