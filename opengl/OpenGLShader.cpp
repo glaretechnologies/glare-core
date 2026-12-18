@@ -38,7 +38,11 @@ OpenGLShader::OpenGLShader(const std::string& path_, const std::string& version_
 
 	try
 	{
-		const std::string shader_src = FileUtils::readEntireFileTextMode(path);
+		std::string shader_src;
+		{
+			ZoneScopedN("Read shader from disk"); // Tracy profiler
+			shader_src = FileUtils::readEntireFileTextMode(path);
+		}
 
 		const std::string version = version_directive + "\n";
 #if defined(EMSCRIPTEN)
@@ -61,9 +65,15 @@ OpenGLShader::OpenGLShader(const std::string& path_, const std::string& version_
 		const char* shader_strings[] = { version.c_str(),       precision_preamble.data(),        preprocessor_defines.c_str(),       line_directive.data(),        shader_src.c_str() };
 		const GLint lengths[] =        { (GLint)version.size(), (GLint)precision_preamble.size(), (GLint)preprocessor_defines.size(), (GLint)line_directive.size(), (GLint)shader_src.size() };
 
-		glShaderSource(shader, /*count=*/(GLsizei)staticArrayNumElems(shader_strings), shader_strings, lengths);
+		{
+			ZoneScopedN("glShaderSource"); // Tracy profiler
+			glShaderSource(shader, /*count=*/(GLsizei)staticArrayNumElems(shader_strings), shader_strings, lengths);
+		}
 
-		glCompileShader(shader); // Start compiling shader
+		{
+			ZoneScopedN("glCompileShader"); // Tracy profiler
+			glCompileShader(shader); // Start compiling shader
+		}
 
 		// Don't request compilation log here or check compile status, in order to allow parallel compilation to take place first.
 	}
