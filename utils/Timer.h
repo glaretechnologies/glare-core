@@ -25,6 +25,7 @@ public:
 	const std::string elapsedStringNSigFigs(int n) const; // Print with n significant figures.
 	const std::string elapsedStringMS() const { return elapsedStringMSWIthNSigFigs(); } // Print number of milliseconds elapsed, e.g. "1.342 ms"
 	const std::string elapsedStringMSWIthNSigFigs(int n = 4) const; // Print number of milliseconds elapsed, e.g. "1.34 ms"
+	const std::string elapsedStringMicroSWIthNSigFigs(int n = 4) const; // Print number of microseconds elapsed, e.g. "1.34 us"
 	const std::string elapsedStringNSWIthNSigFigs(int n) const; // Print number of nanoseconds elapsed, e.g. "1.34 ns"
 
 	inline void reset();
