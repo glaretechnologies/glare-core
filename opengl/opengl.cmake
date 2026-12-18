@@ -187,6 +187,9 @@ ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/water_vert_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/water_wave_utils.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/compute_ssao_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/compute_ssao_vert_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/ssr_blur_pyramid_frag_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/blur_ssao_vert_shader.glsl
+${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/blur_ssao_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/vert_utils.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/frag_utils.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/draw_aurora_tex_vert_shader.glsl
@@ -199,8 +202,6 @@ ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/gaussian_splat_vert_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/gaussian_splat_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/gaussian_splat_resolve_vert_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/gaussian_splat_resolve_frag_shader.glsl
-${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/blur_ssao_vert_shader.glsl
-${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/blur_ssao_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/probe_bake_from_cubemap_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/probe_convolve_frag_shader.glsl
 ${GLARE_CORE_TRUNK_DIR_ENV}/opengl/shaders/probe_debug_vert_shader.glsl
