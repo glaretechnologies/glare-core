@@ -727,6 +727,7 @@ public:
 	glare::LinearIterSet<Reference<GLObject>, GLObjectHash> splat_cloud_objects; // Gaussian splat clouds, drawn in their own pass before the alpha-blended objects.
 	glare::LinearIterSet<Reference<GLObject>, GLObjectHash> water_objects;
 	glare::LinearIterSet<Reference<GLObject>, GLObjectHash> decal_objects;
+	glare::LinearIterSet<Reference<GLObject>, GLObjectHash> mask_map_objects; // Objects with draw_to_mask_map set.  draw_to_mask_map needs to be set before the object is added.
 	glare::LinearIterSet<Reference<GLObject>, GLObjectHash> always_visible_objects; // For objects like the move/rotate arrows, that should be visible even when behind other objects.
 	glare::LinearIterSet<Reference<OverlayObject>, OverlayObjectHash> overlay_objects; // UI overlays
 	std::set<Reference<GLObject>> materialise_objects; // Objects currently playing materialise effect
@@ -1571,6 +1572,7 @@ public:
 
 
 	void renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& botleft_pos, float world_capture_width);
+	bool anyMaskMapObjectsInRegion(const Vec2f& botleft_pos, float world_capture_width) const; // Returns false if renderMaskMap() for the region would draw no objects.
 
 
 	void shaderFileChanged(); // Called by ShaderFileWatcherThread, from another thread.

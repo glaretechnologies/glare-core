@@ -4338,6 +4338,7 @@ void OpenGLScene::unloadAllData()
 	this->objects.clear();
 	this->transparent_objects.clear();
 	this->decal_objects.clear();
+	this->mask_map_objects.clear();
 	this->alpha_blended_objects.clear();
 	this->alpha_punch_through_objects.clear();
 	this->splat_cloud_objects.clear();
@@ -5043,6 +5044,9 @@ void OpenGLEngine::addObject(const Reference<GLObject>& object)
 	const AnimationData& anim_data = object->mesh_data->animation_data;
 	if(!anim_data.animations.empty() || !anim_data.joint_nodes.empty())
 		current_scene->animated_objects.insert(object);
+
+	if(object->draw_to_mask_map)
+		current_scene->mask_map_objects.insert(object);
 }
 
 
@@ -5541,6 +5545,7 @@ void OpenGLEngine::removeObject(const Reference<GLObject>& object)
 	current_scene->animated_objects.erase(object);
 	current_scene->water_objects.erase(object);
 	current_scene->decal_objects.erase(object);
+	current_scene->mask_map_objects.erase(object);
 	current_scene->alpha_blended_objects.erase(object);
 #if ALPHA_PUNCH_THROUGH_SUPPORT // Avoid hashmap lookups if punch-through not supported.
 	current_scene->alpha_punch_through_objects.erase(object);
@@ -14946,6 +14951,8 @@ void OpenGLEngine::shaderFileChanged() // Called by ShaderFileWatcherThread, fro
 // This is used for rendering a vegetation map.
 void OpenGLEngine::renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& botleft_pos, float world_capture_width)
 {
+	ZoneScoped; // Tracy profiler
+
 	OpenGLProgram::useNoPrograms(); // Unbind any programs before we start changing framebuffer and z-buffer options.
 
 	// Some other code (e.g. Qt) may have bound some other buffer since the last draw() call.  So reset all this stuff.
@@ -15035,19 +15042,13 @@ void OpenGLEngine::renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& b
 	// Use outline shader (the shader that draws the flat colour for the object, before edge detection)
 	glViewport(0, 0, (int)mask_map_texture.xRes(), (int)mask_map_texture.yRes()); // Make viewport same size as texture.
 
-	const GLObjectRef* const current_scene_obs = current_scene->objects.vector.data();
-	const size_t current_scene_obs_size        = current_scene->objects.vector.size();
-	for(size_t q=0; q<current_scene_obs_size; ++q)
+	const GLObjectRef* const mask_map_obs = current_scene->mask_map_objects.vector.data();
+	const size_t mask_map_obs_size        = current_scene->mask_map_objects.vector.size();
+	for(size_t q=0; q<mask_map_obs_size; ++q)
 	{
-		// Prefetch cachelines containing the variables we need for objects N places ahead in the array.
-		if(q + 16 < current_scene_obs_size)
-		{	
-			_mm_prefetch((const char*)(&current_scene_obs[q + 16]->aabb_ws), _MM_HINT_T0);
-			_mm_prefetch((const char*)(&current_scene_obs[q + 16]->aabb_ws) + 64, _MM_HINT_T0);
-		}
-
-		const GLObject* const ob = current_scene_obs[q].ptr();
-		if(ob->draw_to_mask_map && AABBIntersectsFrustum(clip_planes, staticArrayNumElems(clip_planes), frustum_aabb, ob->aabb_ws))
+		const GLObject* const ob = mask_map_obs[q].ptr();
+		assert(ob->draw_to_mask_map);
+		if(AABBIntersectsFrustum(clip_planes, staticArrayNumElems(clip_planes), frustum_aabb, ob->aabb_ws))
 		{
 			const OpenGLMeshRenderData& mesh_data = *ob->mesh_data;
 
@@ -15063,7 +15064,6 @@ void OpenGLEngine::renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& b
 		}
 	}
 
-
 	VAO::unbind(); // Unbind any bound VAO, so that it's vertex and index buffers don't get accidentally overridden.
 	current_bound_VAO = NULL;
 	OpenGLProgram::useNoPrograms();
@@ -15071,6 +15071,22 @@ void OpenGLEngine::renderMaskMap(OpenGLTexture& mask_map_texture, const Vec2f& b
 	glDepthMask(GL_TRUE); // Restore writing to z-buffer.
 	glEnable(GL_DEPTH_TEST); // Restore
 	glViewport(0, 0, current_scene->viewport_w, current_scene->viewport_h); // Restore viewport
+}
+
+
+// Conservative: renderMaskMap() culls objects with the same region, using AABBIntersectsFrustum().
+bool OpenGLEngine::anyMaskMapObjectsInRegion(const Vec2f& botleft_pos, float world_capture_width) const
+{
+	const GLObjectRef* const mask_map_obs = current_scene->mask_map_objects.vector.data();
+	const size_t mask_map_obs_size        = current_scene->mask_map_objects.vector.size();
+	for(size_t q=0; q<mask_map_obs_size; ++q)
+	{
+		const js::AABBox& aabb = mask_map_obs[q]->aabb_ws;
+		if( aabb.max_[0] >= botleft_pos.x && aabb.min_[0] <= botleft_pos.x + world_capture_width &&
+			aabb.max_[1] >= botleft_pos.y && aabb.min_[1] <= botleft_pos.y + world_capture_width)
+			return true;
+	}
+	return false;
 }
 
 
