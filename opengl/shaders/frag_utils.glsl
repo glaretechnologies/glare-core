@@ -104,6 +104,21 @@ float metallicFresnelApprox(float cos_theta, float r_0)
 	return r_0 + (1.0 - r_0)*pow5(1.0 - cos_theta);
 }
 
+
+// Analytic fit to the split-sum environment BRDF: the GGX specular lobe's reflectance, averaged over the lobe including Smith masking, as F0 * A + B.
+// From Brian Karis, "Physically Based Shading on Mobile" (Unreal Engine blog, 2014), after Dimitar Lazarov, "Getting More Physical in Call of Duty:
+// Black Ops II" (SIGGRAPH 2013).  Unlike Schlick's Fresnel for the mirror direction, the reflectance of rough surfaces only rises a little towards white
+// at grazing angles.  roughness is perceptual roughness (alpha = roughness^2).
+vec3 envBRDFApprox(vec3 F0, float roughness, float n_dot_v)
+{
+	const vec4 c0 = vec4(-1.0, -0.0275, -0.572,  0.022);
+	const vec4 c1 = vec4( 1.0,  0.0425,  1.04,  -0.04);
+	vec4 r = roughness * c0 + c1;
+	float a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+	vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
+	return F0 * AB.x + AB.y;
+}
+
 highp float rayPlaneIntersect(highp vec3 raystart, vec3 ray_unitdir, highp float plane_h)
 {
 	highp float start_to_plane_dist = raystart.z - plane_h;

@@ -242,6 +242,20 @@ vec3 computeFresnelReflectance(float h_cos_theta, vec3 refl_diffuse_col, float f
 }
 
 
+// Reflectance for the specular reflection of the environment (env map or SSR).  Metals use envBRDFApprox().  Dielectrics use the same Fresnel as direct
+// lighting, scaled by final_fresnel_scale, which is already reduced for rough surfaces.
+vec3 computeEnvFresnelReflectance(float n_dot_v, vec3 refl_diffuse_col, float final_roughness, float final_fresnel_scale, float final_metallic_frac)
+{
+	vec3 dielectric_fresnel = vec3(dielectricFresnelReflForIOR1_5(n_dot_v) * final_fresnel_scale);
+
+	// Interpolated and normal-mapped shading normals at silhouettes can face slightly away from the camera.  n_dot_v is floored so those texels don't get
+	// the full grazing-angle reflectance.
+	vec3 metal_fresnel = envBRDFApprox(refl_diffuse_col, final_roughness, max(0.05, n_dot_v));
+
+	return mix(dielectric_fresnel, metal_fresnel, final_metallic_frac);
+}
+
+
 void main()
 {
 	highp vec3 unit_normal_ws; // highp for accurate specular highlights and dFdx/dFdy cross products.  Normalised below before use.
@@ -812,15 +826,19 @@ void main()
 #endif
 	float final_roughness = max(0.04, unclamped_roughness); // Avoid too small roughness values resulting in glare/bloom artifacts
 
-	if((mat_common_flags & DOING_SSAO_PREPASS_FLAG) != 0)
-	{
-		// If this is the SSGI prepass, limit roughness so it can't get too small, to try and avoid small specular highlights that contribute to noise in the indirect illumination texture.
-		final_roughness = max(0.3, unclamped_roughness);
-	}
-
 	// final_roughness = mix(final_roughness, 0.6f, snow_frac);
 
 	float final_fresnel_scale = MAT_UNIFORM.fresnel_scale * (1.0 - square(final_roughness)); // Reduce fresnel reflection at higher roughnesses
+
+	if((mat_common_flags & DOING_SSAO_PREPASS_FLAG) != 0)
+	{
+		// The prepass colour is what the SSR and SSGI traces see when they hit this surface, from some other direction, but specular reflection depends on
+		// the view direction.  So the prepass approximates the BRDF at normal incidence, the same from every direction, with no specular reflection.
+		// Dielectrics are then just diffuse.  Metals, whose colour is their reflectance at normal incidence, F0, are treated as diffuse with albedo F0,
+		// which under uniform sky radiance gives the same result as their specular reflection.
+		final_fresnel_scale = 0.0;
+		final_metallic_frac = 0.0;
+	}
 
 	highp float alpha2 = alpha2ForRoughness(final_roughness);
 
@@ -1211,7 +1229,7 @@ void main()
 	}
 
 	float fresnel_cos_theta = max(0.0, dot(reflected_dir_ws, unit_normal_ws));
-	vec3 refl_fresnel = computeFresnelReflectance(fresnel_cos_theta, refl_diffuse_col.xyz, final_fresnel_scale, final_metallic_frac);
+	vec3 refl_fresnel = computeEnvFresnelReflectance(fresnel_cos_theta, refl_diffuse_col.xyz, final_roughness, final_fresnel_scale, final_metallic_frac);
 
 	//========================= Emission ============================
 	vec3 emission_col = vec3(MAT_UNIFORM.emission_colour_r, MAT_UNIFORM.emission_colour_g, MAT_UNIFORM.emission_colour_b);
