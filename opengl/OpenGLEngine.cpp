@@ -5765,6 +5765,8 @@ Reference<OpenGLTexture> OpenGLEngine::getTexture(const std::string& tex_path, c
 // If the texture is not loaded, return a null reference.
 Reference<OpenGLTexture> OpenGLEngine::getTextureIfLoaded(const OpenGLTextureKey& texture_key)
 {
+	ZoneScoped; // Tracy profiler
+
 	auto res = this->opengl_textures.find(texture_key);
 	if(res != this->opengl_textures.end())
 	{

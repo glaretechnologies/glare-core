@@ -109,6 +109,8 @@ void VertexBufferAllocator::freeBlock(glare::BestFitAllocator::BlockInfo* block)
 // mutex must be held.
 void VertexBufferAllocator::releaseRetiredBlocks()
 {
+	ZoneScoped; // Tracy profiler
+
 	while(pending_free_blocks.nonEmpty() && (pending_free_blocks.front().freed_in_frame <= last_retired_frame_num))
 	{
 		const PendingFree pending_free = pending_free_blocks.front();
@@ -154,6 +156,8 @@ void VertexBufferAllocator::waitForAndRemoveOldestFrameFence()
 // mutex must be held.
 void VertexBufferAllocator::pollFrameFences()
 {
+	ZoneScoped; // Tracy profiler
+
 	while(frame_fences.nonEmpty())
 	{
 		const FrameFence oldest = frame_fences.front();
@@ -200,7 +204,10 @@ void VertexBufferAllocator::frameEnded()
 	{
 		FrameFence new_fence;
 		new_fence.frame_num = current_frame_num;
-		new_fence.sync_ob = (void*)glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, /*flags=*/0); // Returns a non-zero name on success.
+		{
+			ZoneScopedN("glFenceSync"); // Tracy profiler
+			new_fence.sync_ob = (void*)glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, /*flags=*/0); // Returns a non-zero name on success.
+		}
 		if(new_fence.sync_ob)
 			frame_fences.push_back(new_fence);
 	}
