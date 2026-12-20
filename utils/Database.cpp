@@ -9,6 +9,7 @@ Copyright Glare Technologies Limited 2021 -
 #include "FileUtils.h"
 #include "FileInStream.h"
 #include "FileOutStream.h"
+#include "UniqueRef.h"
 #include "Exception.h"
 #include "StringUtils.h"
 #include "../maths/mathstypes.h"
@@ -67,15 +68,12 @@ Set record len to std::numeric_limits<uint32>::max().
 
 
 Database::Database()
-:	file_in(NULL), file_out(NULL), next_unused_key(0), append_offset(std::numeric_limits<size_t>::max())
+:	next_unused_key(0), append_offset(std::numeric_limits<size_t>::max())
 {}
 
 
 Database::~Database()
-{
-	delete file_in;
-	delete file_out;
-}
+{}
 
 
 static const uint32 DATABASE_MAGIC_NUMBER = 287173871;
@@ -110,7 +108,7 @@ void Database::startReadingFromDisk(const std::string& path)
 
 	try
 	{
-		file_in = new FileInStream(path);
+		file_in.set(new FileInStream(path));
 
 		// Read magic number
 		const uint32 magic_num = file_in->readUInt32();
@@ -198,15 +196,14 @@ void Database::startReadingFromDisk(const std::string& path)
 
 void Database::finishReadingFromDisk()
 {
-	delete file_in;
-	file_in = NULL;
+	file_in.set(nullptr);
 }
 
 
 void Database::removeOldRecordsOnDisk(const std::string& path)
 {
-	assert(file_in == NULL);
-	assert(file_out == NULL);
+	assert(file_in.isNull());
+	assert(file_out.isNull());
 
 	const std::string temp_path = path + "_temp";
 	{
@@ -303,8 +300,8 @@ void Database::updateRecord(const DatabaseKey& key, ArrayRef<uint8> data)
 	if(data.size() >= (size_t)std::numeric_limits<uint32>::max() - 1) // Data size must be 32-bit, and also != std::numeric_limits<uint32>::max(), which we use as a sentinel value.
 		throw glare::Exception("data too large.");
 
-	if(file_out == NULL)
-		file_out = new FileOutStream(db_path, std::ios::binary | std::ios::in | std::ios::out); // Although we are not actually doing reads, std::ios::in seems to be necessary or we end up with zeros in the file after updating.
+	if(!file_out)
+		file_out.set(new FileOutStream(db_path, std::ios::binary | std::ios::in | std::ios::out)); // Although we are not actually doing reads, std::ios::in seems to be necessary or we end up with zeros in the file after updating.
 
 	auto res = key_to_info_map.find(key);
 	if(res != key_to_info_map.end())
@@ -397,8 +394,8 @@ void Database::updateRecord(const DatabaseKey& key, ArrayRef<uint8> data)
 
 void Database::deleteRecord(const DatabaseKey& key)
 {
-	if(file_out == NULL)
-		file_out = new FileOutStream(db_path, std::ios::binary | std::ios::in | std::ios::out);
+	if(!file_out)
+		file_out.set(new FileOutStream(db_path, std::ios::binary | std::ios::in | std::ios::out));
 
 	auto res = key_to_info_map.find(key);
 
@@ -440,6 +437,26 @@ void Database::flush()
 {
 	if(file_out)
 		file_out->flush();
+}
+
+
+// On Windows, MemMappedFile opens the file with FILE_SHARE_READ, so other clients can't map it while we have it open for writing.
+// So we can use this function to close the output file writer so another client can access the database.  The next updateRecord() or deleteRecord() will reopen the file.
+void Database::closeOutputFileWriter()
+{
+	if(file_out)
+	{
+		try
+		{
+			file_out->close(); // May throw if write errors were encountered
+			file_out.set(nullptr);
+		}
+		catch(...)
+		{
+			file_out.set(nullptr); // Make sure file_out is deleted, then re-throw
+			throw;
+		}
+	}
 }
 
 

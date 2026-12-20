@@ -12,6 +12,7 @@ Copyright Glare Technologies Limited 2021 -
 #include "Hasher.h"
 #include "Vector.h"
 #include "FileInStream.h"
+#include "UniqueRef.h"
 #include <string>
 #include <unordered_map>
 class FileInStream;
@@ -83,6 +84,7 @@ public:
 	void deleteRecord(const DatabaseKey& key);
 
 	void flush();
+	void closeOutputFileWriter(); // Close the writer between batches so another process can memory-map the file on Windows.
 
 	size_t numRecords() const; // Get number of valid records. NOTE: linear time on number of records.
 
@@ -105,8 +107,8 @@ private:
 
 	std::string db_path;
 
-	FileInStream* file_in;
-	FileOutStream* file_out;
+	UniqueRef<FileInStream>  file_in;
+	UniqueRef<FileOutStream> file_out;
 
 	js::Vector<uint8, 16> temp_buf;
 
