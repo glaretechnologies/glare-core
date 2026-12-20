@@ -131,8 +131,30 @@ void OpenGLUploadThread::doRun()
 
 			// Block until all the uploads in the batch have completed: the copies from the PBO to the textures, and from the staging buffers to the vertex and index buffers.
 			GLsync sync_ob = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, /*flags=*/0);
-			[[maybe_unused]] const GLenum wait_ret = glClientWaitSync(sync_ob, /*wait flags=*/GL_SYNC_FLUSH_COMMANDS_BIT, /*waitDuration=*/(uint64)1.0e15);
-			assert(wait_ret == GL_ALREADY_SIGNALED || wait_ret == GL_CONDITION_SATISFIED);
+
+			//[[maybe_unused]] const GLenum wait_ret = glClientWaitSync(sync_ob, /*wait flags=*/GL_SYNC_FLUSH_COMMANDS_BIT, /*waitDuration=*/(uint64)1.0e15);
+			//assert(wait_ret == GL_ALREADY_SIGNALED || wait_ret == GL_CONDITION_SATISFIED);
+
+			//-------------------------------------
+			// Instead of blocking while waiting for the fence to be signalled, do a busy wait with polling of the fence.
+			// With a blocking wait we get hitches/stutters/blocks on the main OpenGL thread on my AMD RX 9060 XT.
+			// This is maybe due to the AMD driver taking a mutex in glClientWaitSync that it can't release, which then causes the main thread to block trying to acquire it.
+			glFlush();
+			while(true)
+			{
+				const GLenum ret = glClientWaitSync(sync_ob, 0, 0);
+
+				if(ret == GL_ALREADY_SIGNALED || ret == GL_CONDITION_SATISFIED)
+					break;
+
+				if(ret == GL_WAIT_FAILED)
+					throw glare::Exception("glClientWaitSync failed");
+
+				PlatformUtils::Sleep(1);
+			}
+			//-----------------------------------
+
+			
 			glDeleteSync(sync_ob); // Destroy sync object
 		}
 
