@@ -42,6 +42,13 @@
 // where something was drawn, its area, and the up passes divide by it, giving content per unit drawn area.  So reflections don't fade out next to the
 // sky and the screen edges, nor where a bin has few texels nearby.
 //
+// Texels whose trace missed with an unknown result (see isUnknownMiss()), such as surfaces facing the camera, whose mirror rays go back towards it, have
+// only a small area, UNKNOWN_MISS_AREA_WEIGHT.  Counting them as full area with zero coverage would lower the coverage of the surfaces around them, whose
+// own lobes may hit something entirely, letting the env map show through.  But with no area at all, the content per unit area spread into an unknown
+// region would stay at full coverage however far it is from the hits, until the area runs out, and then stop dead along coarse texel edges.  With the small
+// area, the hits' area dominates next to them, and further out the unknown texels' area takes over, so the coverage fades out.
+// Texels whose trace went out over the sky have full area, as their zero coverage is real.
+//
 // The down passes filter with weights [1 3 3 1] / 8 per axis rather than a 2x2 box, and the up passes with a cubic B-spline rather than a tent, as with
 // narrower filters the result depends on where content lies relative to the coarse levels' texel grid, and wobbles as the camera moves.
 
@@ -60,7 +67,7 @@ uniform int dir_bin; // The bin being written.  Only used for SSR_BLUR_OUT_LEVEL
 // compute_ssao_frag_shader.glsl): xyz = cam space normal, w = linear depth, or < 0 where nothing was drawn, which counts as area 1 or 0.
 uniform sampler2D area_tex;
 
-// For SSR_BLUR_OUT_LEVEL 1, in_stream_tex_0 is the trace output: rgb = hit radiance, w = lobe width for a hit, or < 0 for a miss.
+// For SSR_BLUR_OUT_LEVEL 1, in_stream_tex_0 is the trace output: rgb = hit radiance, w = lobe width for a hit, or < 0 for a miss (see isUnknownMiss()).
 // Otherwise in_stream_tex_i is the finer level's stream for level SSR_BLUR_OUT_LEVEL + i.
 uniform sampler2D in_stream_tex_0;
 uniform sampler2D in_stream_tex_1;
@@ -134,7 +141,18 @@ float lobeFractionAtLevel(float lobe_width, int k)
 }
 
 
-// Reads a texel of the trace output, as content: (hit radiance, coverage) for a hit, or zero for a miss.  Returns the lobe width.
+// The trace marks a miss whose ray went out over the sky with w = -1, and a miss where what the ray would hit is unknown with w = -2.  See the end of
+// compute_ssao_frag_shader.glsl.
+bool isUnknownMiss(float trace_w)
+{
+	return trace_w < -1.5;
+}
+
+const float UNKNOWN_MISS_AREA_WEIGHT = 0.15; // Area of a texel whose trace was an unknown miss, relative to other drawn texels.  See the top of this file.
+
+
+// Reads a texel of the trace output, as content: (hit radiance, coverage) for a hit, or zero for a miss.  Returns the lobe width, or the trace's w for
+// a miss.
 float readTraceTexel(sampler2D trace_tex, ivec2 coords, out vec4 content)
 {
 	vec4 c = texelFetch(trace_tex, coords, /*mip level=*/0);
@@ -226,11 +244,12 @@ void main()
 			vec4 depth_normal = texelFetch(area_tex, child, /*mip level=*/0);
 			if(depth_normal.w >= 0.0) // If something was drawn here:
 			{
-				float w = downFilterWeight(x) * downFilterWeight(y) * dirBinMembership(child, in_res, depth_normal, dir_bin);
-				area_sum += w;
-
 				vec4 content;
 				float lobe_width = readTraceTexel(in_stream_tex_0, child, content);
+
+				float w = downFilterWeight(x) * downFilterWeight(y) * dirBinMembership(child, in_res, depth_normal, dir_bin);
+				area_sum += isUnknownMiss(lobe_width) ? (w * UNKNOWN_MISS_AREA_WEIGHT) : w;
+
 				if(content.w > 0.0)
 					for(int i=0; i<NUM_OUT_STREAMS; ++i)
 						stream_sums[i] += content * (w * lobeFractionAtLevel(lobe_width, SSR_BLUR_OUT_LEVEL + i));

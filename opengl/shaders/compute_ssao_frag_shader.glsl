@@ -385,6 +385,7 @@ void main()
 	float last_dist_ss = 0.0;
 	float cur_dist_ss = 0.005;// + /*last_step_incr*/step_len * (0.0);
 	bool hit_something = false;
+	bool crossed_empty = false; // Set if a step lands where nothing was drawn in the prepass (e.g. the sky), so a miss went out over the sky, rather than being unknown.
 	//float prev_t = 0.0;
 	float prev_step_depth = 0.0;
 	float hit_dist = 0.0; // Camera-space distance along the reflected ray to the hit.
@@ -402,6 +403,8 @@ void main()
 		float cur_step_depth = -p_cs_z;
 		float cur_depth_buf_depth = getDepthFromDepthTexture(cur_ss); // Get depth from depth buffer for current step position
 		float pen_depth = cur_step_depth - cur_depth_buf_depth; // penetration depth, > 0 if we have intersected a surface.
+		if(cur_depth_buf_depth > near_clip_dist * 0.5e6) // Empty prepass texels decode to ~near_clip_dist * 1e6 (see drawColourAndDepthPrePass()).
+			crossed_empty = true;
 
 		//vec3 frag_pos_cs = viewSpaceFromScreenSpacePosAndDepth(cur_ss, cur_depth_buf_depth);
 		//float frag_pos_cs_len = length(frag_pos_cs);
@@ -505,12 +508,15 @@ void main()
 	// E = L_i pi					[ See https://pbr-book.org/3ed-2018/Color_and_Radiometry/Working_with_Radiometric_Integrals]
 
 	irradiance_out = vec4(irradiance, irradiance_scale);
-	// For a hit, w is the lobe width in texels, see reflectionLobeWidth().  w < 0 marks a miss.
+	// For a hit, w is the lobe width in texels, see reflectionLobeWidth().
+	// For a miss, w = -1 if the ray went out over the sky (it crossed a texel where nothing was drawn), or -2 if what it would hit is unknown: it went back
+	// towards the camera, left the screen or ran out of steps over geometry, or passed behind something.  The blur counts unknown texels as having no area,
+	// so they don't reduce the coverage around them.  See ssr_blur_pyramid_frag_shader.glsl.
 	if(hit_something)
 	{
 		float final_roughness = textureLod(diffuse_tex, texture_coords, 0.0).w;
 		specular_spec_rad_out = vec4(spec_refl_col, reflectionLobeWidth(final_roughness, hit_dist, /*surface_dist=*/length(p)));
 	}
 	else
-		specular_spec_rad_out = vec4(0.0, 0.0, 0.0, -1.0);
+		specular_spec_rad_out = vec4(0.0, 0.0, 0.0, crossed_empty ? -1.0 : -2.0);
 }
