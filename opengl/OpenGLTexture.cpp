@@ -320,6 +320,8 @@ static size_t getPixelSizeB(GLenum gl_format, GLenum type)
 	size_t component_size = 1;
 	if(type == GL_UNSIGNED_BYTE)
 		component_size = 1;
+	else if(type == GL_UNSIGNED_SHORT)
+		component_size = 2;
 	else if(type == GL_HALF_FLOAT)
 		component_size = 2;
 	else if(type == GL_FLOAT)
@@ -332,9 +334,9 @@ static size_t getPixelSizeB(GLenum gl_format, GLenum type)
 	size_t num_components = 1;
 	if(gl_format == GL_RED || gl_format == GL_DEPTH_COMPONENT)
 		num_components = 1;
-	else if(gl_format == GL_RGB)
+	else if(gl_format == GL_RGB || gl_format == GL_RGB_INTEGER)
 		num_components = 3;
-	else if(gl_format == GL_RGBA)
+	else if(gl_format == GL_RGBA || gl_format == GL_RGBA_INTEGER)
 		num_components = 4;
 	else if(gl_format == GL_BGRA)
 		num_components = 4;
@@ -429,35 +431,7 @@ static void setPixelStoreAlignment(const uint8* data, size_t row_stride_B)
 // Therefore the row alignment may be 8, 4, 2 or even 1 byte.  We need to tell OpenGL this.
 static void setPixelStoreAlignment(size_t tex_xres, GLenum gl_format, GLenum type)
 {
-	size_t component_size = 1;
-	if(type == GL_UNSIGNED_BYTE)
-		component_size = 1;
-	else if(type == GL_UNSIGNED_SHORT)
-		component_size = 2;
-	else if(type == GL_HALF_FLOAT)
-		component_size = 2;
-	else if(type == GL_FLOAT)
-		component_size = 4;
-	else
-	{
-		assert(0);
-	}
-
-	size_t num_components = 1;
-	if(gl_format == GL_RED || gl_format == GL_DEPTH_COMPONENT)
-		num_components = 1;
-	else if(gl_format == GL_RGB)
-		num_components = 3;
-	else if(gl_format == GL_RGBA)
-		num_components = 4;
-	else if(gl_format == GL_BGRA)
-		num_components = 4;
-	else
-	{
-		assert(0);
-	}
-
-	const size_t row_stride = component_size * num_components * tex_xres; // in bytes
+	const size_t row_stride = getPixelSizeB(gl_format, type) * tex_xres; // in bytes
 	GLint alignment;
 	if(row_stride % 8 == 0)
 	{
