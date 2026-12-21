@@ -68,6 +68,18 @@ public:
 
 	static Reference<BatchedMesh> readFromData(const void* data, size_t data_len, glare::Allocator* mem_allocator);
 
+	struct HeaderInfo
+	{
+		size_t num_batches;
+		size_t num_indices; // Equal to num triangles * 3.
+		size_t index_data_size_B; // Uncompressed size.
+		size_t vertex_data_size_B; // Uncompressed size.
+		js::AABBox aabb_os;
+	};
+	// Reads just the file header, so is much faster than readFromFile() for compressed meshes.
+	// @throws glare::Exception on failure.
+	static HeaderInfo readHeaderFromFile(const std::string& src_path);
+
 	// Check vertex, joint indices are in bounds etc.
 	// Throws glare::Exception on invalid mesh.
 	// May also change vertex joint weights so they sum to 1.

@@ -1344,6 +1344,36 @@ Reference<BatchedMesh> BatchedMesh::readFromFile(const std::string& src_path, gl
 }
 
 
+BatchedMesh::HeaderInfo BatchedMesh::readHeaderFromFile(const std::string& src_path)
+{
+	FileInStream file(src_path);
+
+	BatchedMeshHeader header;
+	file.readData(&header, sizeof(header));
+
+	if(header.magic_number != MAGIC_NUMBER)
+		throw glare::Exception("Invalid magic number.");
+
+	if(header.format_version > FORMAT_VERSION)
+		throw glare::Exception("Unsupported format version " + toString(header.format_version) + ".");
+
+	if(!(header.index_type == ComponentType_UInt8 || header.index_type == ComponentType_UInt16 || header.index_type == ComponentType_UInt32))
+		throw glare::Exception("Invalid index type value.");
+
+	const size_t index_size = componentTypeSize((ComponentType)header.index_type);
+	if(header.index_data_size_B % index_size != 0)
+		throw glare::Exception("Invalid index_data_size_B.");
+
+	HeaderInfo info;
+	info.num_batches = header.num_batches;
+	info.num_indices = header.index_data_size_B / index_size;
+	info.index_data_size_B = header.index_data_size_B;
+	info.vertex_data_size_B = header.vertex_data_size_B;
+	info.aabb_os = js::AABBox(Vec4f(header.aabb_min.x, header.aabb_min.y, header.aabb_min.z, 1.f), Vec4f(header.aabb_max.x, header.aabb_max.y, header.aabb_max.z, 1.f));
+	return info;
+}
+
+
 Reference<BatchedMesh> BatchedMesh::readFromData(const void* data, size_t data_len, glare::Allocator* mem_allocator)
 {
 	ZoneScoped; // Tracy profiler
