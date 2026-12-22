@@ -38,9 +38,11 @@ uniform highp sampler2D main_depth_texture;
 
 #if !USE_BINDLESS_TEXTURES
 uniform sampler2D diffuse_tex;
+#if !TERRAIN // Terrain materials don't support these maps, to stay under the limit of 16 samplers per fragment shader in WebGL and Mac OpenGL.
 uniform sampler2D metallic_roughness_tex;
 uniform sampler2D emission_tex;
 uniform sampler2D normal_map;
+#endif
 
 #if FANCY_DOUBLE_SIDED || COMBINED
 uniform sampler2D backface_albedo_tex; // For COMBINED we will use backface_albedo_tex for mat info
@@ -467,6 +469,7 @@ void main()
 	float pre_normal_map_sun_cos_theta;
 
 	// Get normal from normal map if we have one
+#if !TERRAIN
 	if((use_flags & HAVE_NORMAL_MAP_FLAG) != 0)
 	{
 		// The shadow map bias is the depth change over the receiver plane, and that plane is the triangle the depth
@@ -523,6 +526,7 @@ void main()
 #endif
 	}
 	else
+#endif // end #if !TERRAIN
 	{
 		unit_normal_ws = normalize(unit_normal_ws);
 		pre_normal_map_sun_cos_theta = abs(dot(unit_normal_ws, sundir_ws.xyz));
@@ -882,13 +886,14 @@ void main()
 
 	float final_metallic_frac = use_metallic_frac;
 	float unclamped_roughness = use_roughness;
+#if !TERRAIN
 	if((MAT_UNIFORM.flags & HAVE_METALLIC_ROUGHNESS_TEX_FLAG) != 0)
 	{
 		vec2 mr_tex_val = texture(METALLIC_ROUGHNESS_TEX, main_tex_coords).bg;
 		final_metallic_frac *= mr_tex_val.x;
 		unclamped_roughness *= mr_tex_val.y;
 	}
-#if TERRAIN
+#else
 	unclamped_roughness = mix(unclamped_roughness, 0.1, terrain_wetness); // Wet sand is shiny
 #endif
 	float final_roughness = max(0.04, unclamped_roughness); // Avoid too small roughness values resulting in glare/bloom artifacts
@@ -1301,6 +1306,7 @@ void main()
 
 	//========================= Emission ============================
 	vec3 emission_col = vec3(MAT_UNIFORM.emission_colour_r, MAT_UNIFORM.emission_colour_g, MAT_UNIFORM.emission_colour_b);
+#if !TERRAIN
 	if((MAT_UNIFORM.flags & HAVE_EMISSION_TEX_FLAG) != 0)
 	{
 		vec3 emission_tex_col = texture(EMISSION_TEX, main_tex_coords).xyz;
@@ -1310,6 +1316,7 @@ void main()
 
 		emission_col *= emission_tex_col;
 	}
+#endif
 
 
 

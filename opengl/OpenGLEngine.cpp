@@ -2354,8 +2354,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		preprocessor_defines += "#define IRRADIANCE_PROBES_SUPPORT " + (settings.irradiance_probes_support ? std::string("1") : std::string("0")) + "\n";
 
 		// Snow tracks use another texture sampler in the phong fragment shader.  WebGL and Mac OpenGL may only support 16 samplers per fragment shader.
-		// The terrain shader uses exactly 16 with snow tracks, if SSAO, irradiance probes and volumetric clouds are not supported.
-		// NOTE: adding another sampler to the terrain shader will exceed the limit on those platforms.
+		// The terrain shader uses 13 with snow tracks, if SSAO, irradiance probes and volumetric clouds are not supported.
 #if defined(EMSCRIPTEN) || defined(OSX)
 		const bool snow_tracks_support = !settings.ssao_support && !settings.irradiance_probes_support && !settings.volumetric_clouds_support;
 #else
