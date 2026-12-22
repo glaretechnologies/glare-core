@@ -530,9 +530,11 @@ void main()
 
 	float snow_frac = 0.0;
 	if(((mat_common_flags & SNOW_ENABLED_FLAG) != 0) && ((MAT_UNIFORM.flags & DRAW_SNOW_FLAG) != 0))
+	{
 		snow_frac = smoothstep(0.56, 0.6, normalize(unit_normal_ws).z);
-	if(((mat_common_flags & DRAW_WATER_FLAG) != 0) && (pos_ws.z < water_level_z - 3.0)) // No snow on surfaces well below the water surface.
-		snow_frac = 0.0;
+		if(((mat_common_flags & DRAW_WATER_FLAG) != 0) && (pos_ws.z < water_level_z - 3.0)) // No snow on surfaces well below the water surface.
+			snow_frac = 0.0;
+	}
 
 #if DECAL
 	snow_frac = 0.0;
