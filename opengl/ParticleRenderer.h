@@ -45,6 +45,15 @@ struct ParticleEmitterSettings
 	Vec4f emitter_pos_ws; // Particles are born uniformly inside a ball of radius emit_radius around this point, or a cube if wrap is set.
 	float emit_radius;
 
+	// If non-zero, the ball that a particle is born in is centred on a random point on the line segment from emitter_pos_ws - emit_half_axis_ws
+	// to emitter_pos_ws + emit_half_axis_ws.  Zero by default.  Not used if wrap is set.
+	Vec4f emit_half_axis_ws;
+
+	// In [0, 1].  Scales the emission rate, which is emission_frac * num_particles / (mean life).  1 by default.
+	// Unlike the other settings, changing this has an immediate effect on the number of particles emitted.  Particles that are already
+	// alive are not affected, so it can be set to 0 to stop emitting without making them vanish.  Not used for bursts.
+	float emission_frac;
+
 	// If true, particles are born uniformly inside the cube of half-width emit_radius around emitter_pos_ws, and stay in it: a particle
 	// that leaves through one face comes back in through the opposite one.  For precipitation, which moves the emitter with the
 	// camera, so that the camera is always surrounded by particles however fast it moves.
@@ -126,7 +135,7 @@ public:
 
 	int cur_state; // Index of the buffer holding the current state.  The simulation captures into the other one, then flips this.
 
-	float simulated_time; // Total timestep simulated so far, in s.  A burst emitter is removed once this reaches its max_life.
+	float simulated_time; // Total timestep simulated so far, in s, or since finishEmitter() was called.  A burst emitter is removed once this reaches its max_life.
 
 private:
 	GLARE_DISABLE_COPY(ParticleEmitter);
@@ -163,7 +172,8 @@ write available, so it is what both backends use rather than maintaining two pat
 Its constraint is that a shader invocation can only write its own output: there is no scatter, so particles can't be
 appended to a list or spawned by anything but themselves.  Hence the fixed pool - a particle whose age reaches its
 lifetime respawns itself from the emitter settings in the same pass, which needs no cross-invocation communication.
-Emission rate is therefore num_particles / mean_life, rather than something set directly.
+The maximum emission rate is therefore num_particles / mean_life.  It can be reduced with
+ParticleEmitterSettings::emission_frac, which makes particles spend some of their lives hidden.
 
 Ping-ponging
 ------------
@@ -211,6 +221,10 @@ public:
 	// at once, and their GL objects are deleted by the next think(), unless a caller still holds a reference, in which case
 	// they are deleted when the last reference is dropped.
 	bool removeEmitter(const ParticleEmitterRef& emitter); // Returns false if the emitter had already been removed.
+
+	// Stops a continuous emitter from emitting, and removes it once the particles that are already alive have died.  The emitter should not be
+	// updated after this.  Callers can drop their reference straight away.  Does nothing if emitter is null or has been removed.
+	void finishEmitter(const ParticleEmitterRef& emitter);
 	void removeAllEmitters();
 
 	size_t numEmitters() const { return emitters.size(); }
@@ -250,7 +264,7 @@ private:
 	// is later than when they were created.
 	struct UpdateProgLocs
 	{
-		int timestep, emitter_pos_ws, emit_radius, wrap, inv_wrap_width, initial_vel_ws, vel_spread, accel_ws, drag, min_life, max_life, respawn;
+		int timestep, emitter_pos_ws, emit_radius, emit_half_axis_ws, emission_frac, wrap, inv_wrap_width, initial_vel_ws, vel_spread, accel_ws, drag, min_life, max_life, respawn;
 	};
 	struct DrawProgLocs
 	{

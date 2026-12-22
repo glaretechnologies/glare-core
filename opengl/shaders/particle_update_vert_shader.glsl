@@ -11,7 +11,7 @@ precision highp int;
 
 
 in vec3 position_in;
-in float age_frac_in; // 0 at birth, 1 at death.
+in float age_frac_in; // 0 at birth, 1 at death.  Goes from 2 to 3 over a hidden life, see emission_frac.
 in vec3 velocity_in;
 in float inv_total_life_in; // Reciprocal of this particle's total lifetime in s.  Per particle, since lifetimes are randomised.
 in uint rng_state_in;
@@ -25,6 +25,8 @@ flat out uint out_rng_state; // GLSL ES requires integer vertex outputs to be fl
 uniform float timestep; // s
 uniform vec3 emitter_pos_ws;
 uniform float emit_radius; // Particles are born uniformly inside a ball of this radius around emitter_pos_ws, or the cube of this half-width if wrap is set.
+uniform vec3 emit_half_axis_ws; // The ball is centred on a random point on the line segment emitter_pos_ws +- emit_half_axis_ws.  Not used if wrap is set.
+uniform float emission_frac; // Fraction of lives that are visible.  The rest are spent hidden, which reduces the emission rate.
 uniform int wrap; // 1 to keep particles inside the cube of half-width emit_radius around emitter_pos_ws, wrapping them around at its faces.  emit_radius > 0 if so.
 uniform float inv_wrap_width; // 1 / (2 emit_radius), if wrap is set.
 uniform vec3 initial_vel_ws;
@@ -99,15 +101,19 @@ void main()
 	float inv_total_life = inv_total_life_in;
 	float age_frac = age_frac_in + timestep * inv_total_life_in;
 
+	float life_end = (age_frac_in >= 2.0) ? 3.0 : 1.0; // age_frac at the end of the current life, which is a hidden one if age_frac_in >= 2.
+
 	if(age_frac >= 1.0 && respawn == 0)
 	{
 		// Dead burst particle.  Left where it is: age_frac >= 1 is what makes the draw pass skip it.
 	}
-	else if(age_frac >= 1.0)
+	else if(age_frac >= life_end)
 	{
 		// Respawn.  The particle carries its RNG stream across lives rather than being reseeded, so each particle walks
 		// a different part of the sequence and successive lives don't repeat.
 		pos = emitter_pos_ws + ((wrap != 0) ? rngNextPointInUnitCube(rng_state) : rngNextPointInUnitBall(rng_state)) * emit_radius;
+		if(wrap == 0)
+			pos += emit_half_axis_ws * (rngNextFloat(rng_state) * 2.0 - 1.0);
 
 		vec3 vel_offset = vec3(rngNextApproxGaussian(rng_state), rngNextApproxGaussian(rng_state), rngNextApproxGaussian(rng_state));
 		vel = initial_vel_ws + vel_offset * vel_spread;
@@ -116,7 +122,12 @@ void main()
 
 		// Start the new life partway through this step by however much the old one overran, so that a particle's
 		// lifetime doesn't get quantised up to a whole frame and emission stays evenly spread in time.
-		age_frac = (age_frac - 1.0) * (inv_total_life / inv_total_life_in);
+		age_frac = (age_frac - life_end) * (inv_total_life / inv_total_life_in);
+
+		// Spend this life hidden, with probability 1 - emission_frac.  Particles keep turning over at the same rate whether or not they are
+		// visible, so their ages stay evenly spread, and a change to emission_frac changes the emission rate at once.
+		if(rngNextFloat(rng_state) >= emission_frac) // rngNextFloat() < 1, so never true if emission_frac is 1.
+			age_frac += 2.0; // The draw pass skips particles with age_frac >= 1.
 	}
 	else
 	{

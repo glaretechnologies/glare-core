@@ -116,6 +116,7 @@ Copyright Glare Technologies Limited 2023 -
 #define DOING_PROBE_CAPTURE_FLAG			64
 #define ALPHA_TO_COVERAGE_ENABLED_FLAG		128
 #define DRAW_WATER_FLAG						256
+#define SNOW_ENABLED_FLAG					512
 
 
 #define OVERLAY_HAVE_TEXTURE_FLAG			1
@@ -179,15 +180,14 @@ enum TextureUnitIndices
 	CIRRUS_TEX_TEXTURE_UNIT_INDEX,
 	CAUSTIC_TEXTURE_UNIT_INDEX, // A GL_TEXTURE_2D_ARRAY holding all the caustic animation frames.
 
-	CLOUD_ENV_TEXTURE_UNIT_INDEX,    // Directional map of the clouds, read by reflective materials.
-
 	DETAIL_1_TEXTURE_UNIT_INDEX,
 	DETAIL_2_TEXTURE_UNIT_INDEX,
 	DETAIL_3_TEXTURE_UNIT_INDEX,
 	DETAIL_3_NORMAL_MAP_TEXTURE_UNIT_INDEX,
 
 	AURORA_TEXTURE_UNIT_INDEX,
-	//SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX
+	//SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX,
+	SNOW_TRACK_TEXTURE_UNIT_INDEX,
 
 	SSAO_TEXTURE_UNIT_INDEX,
 	SSAO_SPECULAR_TEXTURE_UNIT_INDEX,
@@ -197,6 +197,7 @@ enum TextureUnitIndices
 
 	// Units only used when settings.volumetric_clouds_support is set.  These come last so that the units above fit in the
 	// 32 texture units that WebGL 2 guarantees, as the web client doesn't support volumetric clouds.
+	CLOUD_ENV_TEXTURE_UNIT_INDEX,    // Directional map of the clouds, read by reflective materials.
 	CLOUD_SHAPE_TEXTURE_UNIT_INDEX,  // GL_TEXTURE_3D volumes, see CloudNoise.h.
 	CLOUD_DETAIL_TEXTURE_UNIT_INDEX,
 	CLOUD_TEXTURE_UNIT_INDEX         // Half-res output of the cloud raymarch, read by the composite pass.
@@ -264,7 +265,7 @@ public:
 
 GLObject::GLObject() noexcept
 :	random_num(0), current_anim_i(0), next_anim_i(-1), transition_start_time(-2), transition_end_time(-1), use_time_offset(0),
-	num_instances_to_draw(0), always_visible(false), draw_to_mask_map(false)/*, allocator(NULL)*/, refcount(0), per_ob_vert_data_index(-1), joint_matrices_block(NULL), joint_matrices_base_index(-1), morph_start_dist(0), morph_end_dist(0),
+	num_instances_to_draw(0), always_visible(false), draw_to_mask_map(false), draw_snow(true)/*, allocator(NULL)*/, refcount(0), per_ob_vert_data_index(-1), joint_matrices_block(NULL), joint_matrices_base_index(-1), morph_start_dist(0), morph_end_dist(0),
 	depth_draw_depth_bias(0), ob_to_world_matrix_determinant(1.f)
 {
 	for(int i=0; i<MAX_NUM_LIGHT_INDICES; ++i)
@@ -390,6 +391,7 @@ OpenGLScene::OpenGLScene(OpenGLEngine& engine)
 	grass_pusher_sphere_pos = Vec4f(-1.0e10, -1.0e10, -1.0e10, 1);
 	enable_shadow_mapping = true;
 	draw_water = true;
+	draw_snow = false;
 	draw_aurora = false;
 	render_to_main_render_framebuffer = engine.settings.render_to_offscreen_renderbuffers;
 	cloud_shadows = true;
@@ -637,6 +639,7 @@ OpenGLEngine::~OpenGLEngine()
 	cirrus_tex = NULL;
 	aurora_tex = NULL;
 	//snow_ice_normal_map = NULL;
+	snow_track_tex = NULL;
 
 	water_caustics_texture = NULL;
 
@@ -1646,6 +1649,7 @@ void OpenGLEngine::getUniformLocations(Reference<OpenGLProgram>& prog)
 	prog->uniform_locations.prepass_depth_tex_location		= prog->getUniformLocation("prepass_depth_tex");
 	prog->uniform_locations.prepass_normal_tex_location		= prog->getUniformLocation("prepass_normal_tex");
 	//prog->uniform_locations.snow_ice_normal_map_location	= prog->getUniformLocation("snow_ice_normal_map");
+	prog->uniform_locations.snow_track_tex_location			= prog->getUniformLocation("snow_track_tex");
 
 	prog->uniform_locations.dynamic_depth_tex_location		= prog->getUniformLocation("dynamic_depth_tex");
 	prog->uniform_locations.static_depth_tex_location		= prog->getUniformLocation("static_depth_tex");
@@ -2348,6 +2352,16 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		preprocessor_defines += "#define SSAO_SUPPORT " + (settings.ssao_support ? std::string("1") : std::string("0")) + "\n";
 
 		preprocessor_defines += "#define IRRADIANCE_PROBES_SUPPORT " + (settings.irradiance_probes_support ? std::string("1") : std::string("0")) + "\n";
+
+		// Snow tracks use another texture sampler in the phong fragment shader.  WebGL and Mac OpenGL may only support 16 samplers per fragment shader.
+		// The terrain shader uses exactly 16 with snow tracks, if SSAO, irradiance probes and volumetric clouds are not supported.
+		// NOTE: adding another sampler to the terrain shader will exceed the limit on those platforms.
+#if defined(EMSCRIPTEN) || defined(OSX)
+		const bool snow_tracks_support = !settings.ssao_support && !settings.irradiance_probes_support && !settings.volumetric_clouds_support;
+#else
+		const bool snow_tracks_support = true;
+#endif
+		preprocessor_defines += "#define SNOW_TRACKS_SUPPORT " + (snow_tracks_support ? std::string("1") : std::string("0")) + "\n";
 
 
 		// Tells the sky shader to leave the cumulus layer to the volumetric cloud pass, so the two don't both draw it.
@@ -4860,6 +4874,7 @@ static void checkMaterial(const OpenGLMaterial& mat)
 #define SIMPLE_DOUBLE_SIDED_FLAG			128
 #define SWIZZLE_ALBEDO_TEX_R_TO_RGB_FLAG	256 // If the texture is a single channel texture, we want to make it render as greyscale (as opposed to red), e.g. set tex_col.x,y,z = tex_col.x in the frag shader.
 #define CONVERT_ALBEDO_FROM_SRGB_FLAG		512 // convert albedo texture colour from non-linear sRGB to linear sRGB in frag shader
+#define DRAW_SNOW_FLAG						1024 // Draw snow on upwards-facing surfaces.  Per-object, so set in setUniformsForPhongProg() from GLObject::draw_snow, not in computeUniformFlagsForMat().
 
 
 static int computeUniformFlagsForMat(const OpenGLMaterial& opengl_mat, const OpenGLMeshRenderData& mesh_data)
@@ -4920,7 +4935,7 @@ void OpenGLEngine::buildObjectData(const Reference<GLObject>& object)
 		for(size_t i=0; i<object->materials.size(); ++i)
 		{
 			PhongUniforms uniforms;
-			setUniformsForPhongProg(object->materials[i], *object->mesh_data, uniforms);
+			setUniformsForPhongProg(*object, object->materials[i], uniforms);
 
 			if(phong_buffer_free_indices.empty())
 				expandPhongBuffer();
@@ -5343,7 +5358,7 @@ void OpenGLEngine::updateMaterialDataOnGPU(const GLObject& ob, size_t mat_index)
 	if(use_ob_and_mat_data_gpu_resident)
 	{
 		PhongUniforms uniforms;
-		setUniformsForPhongProg(ob.materials[mat_index], *ob.mesh_data, uniforms);
+		setUniformsForPhongProg(ob, ob.materials[mat_index], uniforms);
 
 		assert(ob.materials[mat_index].material_data_index >= 0);
 		if(ob.materials[mat_index].material_data_index >= 0)
@@ -5695,7 +5710,7 @@ void OpenGLEngine::materialTextureChanged(GLObject& ob, OpenGLMaterial& mat)
 			assert(use_ob_and_mat_data_gpu_resident);
 
 			PhongUniforms uniforms;
-			setUniformsForPhongProg(mat, *ob.mesh_data, uniforms);
+			setUniformsForPhongProg(ob, mat, uniforms);
 
 			phong_buffer->updateData(/*dest offset=*/mat.material_data_index * sizeof(PhongUniforms), /*src data=*/&uniforms, /*src size=*/sizeof(PhongUniforms));
 		}
@@ -7913,7 +7928,8 @@ void OpenGLEngine::captureProbe(const Vec4f& probe_pos, float capture_radius)
 			// deliberate - it converges faster than double buffering the atlas, and the fixed point is the same.
 			// The transient asymmetry is what the convolve blend is for.
 			common_uniforms.mat_common_flags = (current_scene->cloud_shadows ? CLOUD_SHADOWS_FLAG : 0) | (use_probe_irradiance ? USE_PROBE_IRRADIANCE_FLAG : 0) |
-				(use_probe_grid ? USE_PROBE_GRID_FLAG : 0) | (use_probe_visibility ? USE_PROBE_VISIBILITY_FLAG : 0) | DOING_PROBE_CAPTURE_FLAG | (current_scene->draw_water ? DRAW_WATER_FLAG : 0);
+				(use_probe_grid ? USE_PROBE_GRID_FLAG : 0) | (use_probe_visibility ? USE_PROBE_VISIBILITY_FLAG : 0) | DOING_PROBE_CAPTURE_FLAG | (current_scene->draw_water ? DRAW_WATER_FLAG : 0) |
+				(current_scene->draw_snow ? SNOW_ENABLED_FLAG : 0);
 
 			common_uniforms.cloud_layer_mid_z = (current_scene->cloud_settings.bottom_z + current_scene->cloud_settings.top_z) * 0.5f;
 
@@ -8605,7 +8621,7 @@ void OpenGLEngine::draw()
 	setWaterUniforms(common_uniforms, cur_scene->water_turbidity);
 	common_uniforms.camera_type = (int)cur_scene->camera_type;
 	common_uniforms.mat_common_flags = (cur_scene->cloud_shadows ? CLOUD_SHADOWS_FLAG : 0) | (settings.ssao ? DO_SSAO_FLAG : 0) | (use_probe_irradiance ? USE_PROBE_IRRADIANCE_FLAG : 0) | (use_probe_grid ? USE_PROBE_GRID_FLAG : 0) | (use_probe_visibility ? USE_PROBE_VISIBILITY_FLAG : 0) |
-		(settings.msaa_samples >= 2 ? ALPHA_TO_COVERAGE_ENABLED_FLAG : 0) | (cur_scene->draw_water ? DRAW_WATER_FLAG : 0);
+		(settings.msaa_samples >= 2 ? ALPHA_TO_COVERAGE_ENABLED_FLAG : 0) | (cur_scene->draw_water ? DRAW_WATER_FLAG : 0) | (cur_scene->draw_snow ? SNOW_ENABLED_FLAG : 0);
 	common_uniforms.cloud_layer_mid_z = (cur_scene->cloud_settings.bottom_z + cur_scene->cloud_settings.top_z) * 0.5f;
 
 	// Set from last frame's shadow map build for now, so we're not uploading uninitialised data.  The shadow maps
@@ -13449,6 +13465,7 @@ void OpenGLEngine::doSetStandardTextureUnitUniformsForBoundProgram(const OpenGLP
 	glUniform1i(program.uniform_locations.prepass_normal_tex_location, PREPASS_NORMAL_TEXTURE_UNIT_INDEX);
 
 	//glUniform1i(program.uniform_locations.snow_ice_normal_map_location, SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX);
+	glUniform1i(program.uniform_locations.snow_track_tex_location, SNOW_TRACK_TEXTURE_UNIT_INDEX);
 }
 
 
@@ -13542,13 +13559,15 @@ void OpenGLEngine::bindStandardTexturesToTextureUnits()
 	//if(snow_ice_normal_map.nonNull())
 	//	bindTextureToTextureUnit(*snow_ice_normal_map, /*texture_unit_index=*/SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX);
 
+	bindTextureToTextureUnit(snow_track_tex ? *snow_track_tex : *dummy_black_tex, /*texture_unit_index=*/SNOW_TRACK_TEXTURE_UNIT_INDEX);
+
 	//const int num_bound = getNumBoundTextures(/*max_texture_unit_index=*/PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
 	//printVar(num_bound);
 }
 
 
 
-void OpenGLEngine::setUniformsForPhongProg(const OpenGLMaterial& opengl_mat, [[maybe_unused]] const OpenGLMeshRenderData& mesh_data, PhongUniforms& uniforms) const
+void OpenGLEngine::setUniformsForPhongProg(const GLObject& ob, const OpenGLMaterial& opengl_mat, PhongUniforms& uniforms) const
 {
 	ZoneScoped; // Tracy profiler
 
@@ -13581,8 +13600,8 @@ void OpenGLEngine::setUniformsForPhongProg(const OpenGLMaterial& opengl_mat, [[m
 	}
 
 	
-	assert(opengl_mat.uniform_flags == computeUniformFlagsForMat(opengl_mat, mesh_data)); // Check our cached flags are correct
-	uniforms.flags						= opengl_mat.uniform_flags;
+	assert(opengl_mat.uniform_flags == computeUniformFlagsForMat(opengl_mat, *ob.mesh_data)); // Check our cached flags are correct
+	uniforms.flags						= opengl_mat.uniform_flags | (ob.draw_snow ? DRAW_SNOW_FLAG : 0);
 
 	uniforms.roughness					= opengl_mat.roughness;
 	uniforms.fresnel_scale				= opengl_mat.fresnel_scale;
@@ -13843,7 +13862,7 @@ void OpenGLEngine::drawBatch(const GLObject& ob, const GLObjectBatchDrawInfo& ba
 
 				PhongUniforms uniforms;
 				std::memset(&uniforms, 0, sizeof(PhongUniforms)); // So padding is zeroed, for the comparison in updatePhongUniformBuf()
-				setUniformsForPhongProg(opengl_mat, *ob.mesh_data, uniforms);
+				setUniformsForPhongProg(ob, opengl_mat, uniforms);
 
 			#if MULTIPLE_PHONG_UNIFORM_BUFS_SUPPORT
 				const uint32 use_batch_index = settings.use_multiple_phong_uniform_bufs ? myMin(batch_index, 63u) : 0;
@@ -14468,7 +14487,7 @@ void OpenGLEngine::checkMDIGPUDataCorrect()
 					phong_buffer->readData(ob->materials[i].material_data_index * sizeof(PhongUniforms), &phong_uniforms, sizeof(PhongUniforms));
 
 					PhongUniforms ref_phong_uniforms;
-					setUniformsForPhongProg(ob->materials[i], *ob->mesh_data, ref_phong_uniforms);
+					setUniformsForPhongProg(*ob, ob->materials[i], ref_phong_uniforms);
 
 					doCheck(phong_uniforms.diffuse_tex				== ref_phong_uniforms.diffuse_tex);
 					doCheck(phong_uniforms.metallic_roughness_tex	== ref_phong_uniforms.metallic_roughness_tex);

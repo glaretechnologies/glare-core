@@ -94,6 +94,10 @@ uniform sampler2D prepass_normal_tex;// SSAO prepass normal texture
 
 // uniform sampler2D snow_ice_normal_map;
 
+#if SNOW_TRACKS_SUPPORT
+uniform sampler2D snow_track_tex; // How far the snow has been pressed down, e.g. by snowboards.  See SnowTrackMap in Substrata.
+#endif
+
 #if LIGHTMAPPING
 #if !USE_BINDLESS_TEXTURES
 uniform sampler2D lightmap_tex;
@@ -253,6 +257,43 @@ vec3 computeEnvFresnelReflectance(float n_dot_v, vec3 refl_diffuse_col, float fi
 	vec3 metal_fresnel = envBRDFApprox(refl_diffuse_col, final_roughness, max(0.05, n_dot_v));
 
 	return mix(dielectric_fresnel, metal_fresnel, final_metallic_frac);
+}
+
+
+const float SNOW_TRACK_MAP_WIDTH = 64.0; // Width of the area covered by snow_track_tex, in metres.  NOTE: needs to match MAP_RES / TEXELS_PER_METRE in SnowTrackMap.cpp.
+const float SNOW_TRACK_MAX_DEPTH = 0.1;  // Depth in metres of a track with a texture value of 1.  NOTE: needs to match MAX_TRACK_DEPTH in SnowTrackMap.cpp.
+
+// How far the snow has been pressed down, as a fraction of SNOW_TRACK_MAX_DEPTH.
+// snow_track_tex is centred on the camera (to within a metre) and addressed with wrapping, so fade tracks out before the edge of the area it covers.
+float snowTrackFrac(highp vec2 p, highp vec2 dx, highp vec2 dy)
+{
+#if SNOW_TRACKS_SUPPORT
+	highp vec2 cam_offset = abs(p - mat_common_campos_ws.xy);
+	float fade = 1.0 - smoothstep(26.0, 30.0, max(cam_offset.x, cam_offset.y));
+	const float uv_scale = 1.0 / SNOW_TRACK_MAP_WIDTH;
+	return textureGrad(snow_track_tex, p * uv_scale, dx * uv_scale, dy * uv_scale).x * fade;
+#else
+	return 0.0;
+#endif
+}
+
+
+// Height of the procedural snow surface in metres, used for perturbing the snow normal.
+// p is the world space xy position, and dx and dy are its screen-space derivatives, used for choosing the fbm_tex mip level.
+// fbm_tex tiles once per texture coordinate unit, and has 4 base-octave noise cells across it, so a texture coordinate scale of 1/(4 L)
+// gives features of size L, plus finer octaves.  The second layer is rotated and has a different scale, to hide the tiling.
+highp float snowHeight(highp vec2 p, highp vec2 dx, highp vec2 dy)
+{
+	const float DRIFT_SCALE  = 1.0 / 24.0; // ~6 m drifts
+	const float DRIFT_HEIGHT = 0.25;
+	const float LUMP_SCALE   = 1.0 / 5.0;  // ~1.25 m lumps
+	const float LUMP_HEIGHT  = 0.12;
+
+	highp float drifts = textureGrad(fbm_tex, p * DRIFT_SCALE, dx * DRIFT_SCALE, dy * DRIFT_SCALE).x;
+	highp float lumps  = textureGrad(fbm_tex, rot(p * LUMP_SCALE), rot(dx * LUMP_SCALE), rot(dy * LUMP_SCALE)).x;
+
+	float track_frac = snowTrackFrac(p, dx, dy);
+	return drifts * DRIFT_HEIGHT + lumps * LUMP_HEIGHT * (1.0 - track_frac) - track_frac * SNOW_TRACK_MAX_DEPTH; // Pressed snow has flatter lumps.
 }
 
 
@@ -487,12 +528,14 @@ void main()
 		pre_normal_map_sun_cos_theta = abs(dot(unit_normal_ws, sundir_ws.xyz));
 	}
 
-	// float snow_frac = smoothstep(0.56, 0.6, normalize(unit_normal_ws).z);
-	// if(pos_ws.z < water_level_z - 3.0)
-	// 	snow_frac = 0.0;
+	float snow_frac = 0.0;
+	if(((mat_common_flags & SNOW_ENABLED_FLAG) != 0) && ((MAT_UNIFORM.flags & DRAW_SNOW_FLAG) != 0))
+		snow_frac = smoothstep(0.56, 0.6, normalize(unit_normal_ws).z);
+	if(((mat_common_flags & DRAW_WATER_FLAG) != 0) && (pos_ws.z < water_level_z - 3.0)) // No snow on surfaces well below the water surface.
+		snow_frac = 0.0;
 
 #if DECAL
-	// snow_frac = 0;
+	snow_frac = 0.0;
 #endif
 
 
@@ -757,10 +800,32 @@ void main()
 	direct_sun_diffuse_col  = texcol.xyz;
 #endif
 
-	// float snow_tex = 0.5 + texture(snow_ice_normal_map, pos_ws.xy * 0.25).x;
-	// vec4 snow_albedo = vec4(snow_tex, snow_tex, snow_tex, 1);
-	// sun_diffuse_col  = mix(sun_diffuse_col,  snow_albedo, snow_frac);
-	// refl_diffuse_col = mix(refl_diffuse_col, snow_albedo, snow_frac);
+	// Apply snow.
+	highp vec2 snow_pos_dx = dFdx(pos_ws.xy); // Computed outside the branch, since implicit derivatives are undefined in non-uniform control flow.
+	highp vec2 snow_pos_dy = dFdy(pos_ws.xy);
+	if(snow_frac > 0.0)
+	{
+		// Perturb the normal with the gradient of a procedural height field over world x and y, computed with forward differences.
+		const float SNOW_NORMAL_EPS = 0.05; // Finite difference step, in metres.  Bumps smaller than this are smoothed out.
+		highp float snow_h   = snowHeight(pos_ws.xy,                              snow_pos_dx, snow_pos_dy);
+		highp float snow_h_x = snowHeight(pos_ws.xy + vec2(SNOW_NORMAL_EPS, 0.0), snow_pos_dx, snow_pos_dy);
+		highp float snow_h_y = snowHeight(pos_ws.xy + vec2(0.0, SNOW_NORMAL_EPS), snow_pos_dx, snow_pos_dy);
+		vec2 snow_grad = vec2(snow_h_x - snow_h, snow_h_y - snow_h) * (1.0 / SNOW_NORMAL_EPS);
+		unit_normal_ws = normalize(unit_normal_ws - vec3(snow_grad * snow_frac, 0.0));
+
+		// The sun cos(theta) terms were computed from the unperturbed normal, above, so recompute them.
+		light_cos_theta = dot(unit_normal_ws, sundir_ws.xyz);
+#if FANCY_DOUBLE_SIDED
+		sun_light_cos_theta_factor = abs(light_cos_theta);
+#else
+		sun_light_cos_theta_factor = max(0.f, light_cos_theta);
+#endif
+
+		// Pressed snow is a little darker and bluer.
+		vec3 snow_albedo = mix(vec3(0.85), vec3(0.62, 0.67, 0.74), snowTrackFrac(pos_ws.xy, snow_pos_dx, snow_pos_dy));
+		direct_sun_diffuse_col = mix(direct_sun_diffuse_col, snow_albedo, snow_frac);
+		refl_diffuse_col.xyz   = mix(refl_diffuse_col.xyz,   snow_albedo, snow_frac); // Alpha is left alone, so that alpha-tested cutouts keep their shape.
+	}
 
 	// Apply vertex colour, if enabled.
 #if VERT_COLOURS
@@ -826,7 +891,8 @@ void main()
 #endif
 	float final_roughness = max(0.04, unclamped_roughness); // Avoid too small roughness values resulting in glare/bloom artifacts
 
-	// final_roughness = mix(final_roughness, 0.6f, snow_frac);
+	final_roughness = mix(final_roughness, 0.6f, snow_frac);
+	final_metallic_frac *= (1.0 - snow_frac);
 
 	float final_fresnel_scale = MAT_UNIFORM.fresnel_scale * (1.0 - square(final_roughness)); // Reduce fresnel reflection at higher roughnesses
 

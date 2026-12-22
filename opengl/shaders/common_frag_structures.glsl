@@ -61,6 +61,7 @@ UBO_LAYOUT(MATERIAL_COMMON_UBO_BINDING_POINT_INDEX) uniform MaterialCommonUnifor
                                                // Suppresses the terms that would feed unoccluded sky back into the grid.
 #define ALPHA_TO_COVERAGE_ENABLED_FLAG		128
 #define DRAW_WATER_FLAG						256 // The scene has a water surface at water_level_z.
+#define SNOW_ENABLED_FLAG					512 // Snow is enabled for the scene.  Drawn on materials with DRAW_SNOW_FLAG set.
 
 
 // MaterialData flag values
@@ -74,6 +75,7 @@ UBO_LAYOUT(MATERIAL_COMMON_UBO_BINDING_POINT_INDEX) uniform MaterialCommonUnifor
 #define SIMPLE_DOUBLE_SIDED_FLAG			128
 #define SWIZZLE_ALBEDO_TEX_R_TO_RGB_FLAG	256
 #define CONVERT_ALBEDO_FROM_SRGB_FLAG		512
+#define DRAW_SNOW_FLAG						1024 // Draw snow on upwards-facing surfaces, if SNOW_ENABLED_FLAG is set in mat_common_flags.
 
 
 #define CameraType_Identity					0

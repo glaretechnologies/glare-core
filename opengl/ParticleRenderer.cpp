@@ -34,7 +34,7 @@ transform_feedback_varyings below and particle_update_vert_shader.glsl.
 
 	offset  type   field
 	 0      vec3   position (world space)
-	12      float  age_frac: 0 at birth, 1 at death
+	12      float  age_frac: 0 at birth, 1 at death.  2 to 3 during a hidden life, see ParticleEmitterSettings::emission_frac
 	16      vec3   velocity (world space)
 	28      float  1 / total lifetime in s
 	32      uint   RNG state
@@ -83,6 +83,8 @@ ParticleEmitterSettings::ParticleEmitterSettings()
 :	num_particles(4096),
 	emitter_pos_ws(0, 0, 0, 1),
 	emit_radius(0.1f),
+	emit_half_axis_ws(0, 0, 0, 0),
+	emission_frac(1.f),
 	wrap(false),
 	initial_vel_ws(0, 0, 2.f, 0),
 	vel_spread(0.5f),
@@ -194,6 +196,8 @@ bool ParticleRenderer::getUniformLocationsIfNeeded()
 	update_locs.timestep        = update_prog->getUniformLocation("timestep");
 	update_locs.emitter_pos_ws  = update_prog->getUniformLocation("emitter_pos_ws");
 	update_locs.emit_radius     = update_prog->getUniformLocation("emit_radius");
+	update_locs.emit_half_axis_ws = update_prog->getUniformLocation("emit_half_axis_ws");
+	update_locs.emission_frac   = update_prog->getUniformLocation("emission_frac");
 	update_locs.wrap            = update_prog->getUniformLocation("wrap");
 	update_locs.inv_wrap_width  = update_prog->getUniformLocation("inv_wrap_width");
 	update_locs.initial_vel_ws  = update_prog->getUniformLocation("initial_vel_ws");
@@ -275,7 +279,9 @@ static void makeInitialParticleState(const ParticleEmitterSettings& settings, js
 		uint8* const p = data_out.data() + (size_t)i * particle_stride_B;
 
 		// Spawn point uniform in a ball (or a cube if wrapping), velocity offset approximately Gaussian, matching what the shader does.
-		const Vec4f spawn_pos = settings.emitter_pos_ws + (wrap ? pointInUnitCube(rng) : pointInUnitBall(rng)) * settings.emit_radius;
+		Vec4f spawn_pos = settings.emitter_pos_ws + (wrap ? pointInUnitCube(rng) : pointInUnitBall(rng)) * settings.emit_radius;
+		if(!wrap)
+			spawn_pos += settings.emit_half_axis_ws * (rng.unitRandom() * 2 - 1);
 		const Vec4f vel_offset(approxGaussian(rng), approxGaussian(rng), approxGaussian(rng), 0);
 		const Vec4f vel = settings.initial_vel_ws + vel_offset * settings.vel_spread;
 
@@ -291,10 +297,12 @@ static void makeInitialParticleState(const ParticleEmitterSettings& settings, js
 			pos = settings.emitter_pos_ws + wrapIntoBox(pos - settings.emitter_pos_ws, wrap_width, inv_wrap_width); // pos - emitter_pos_ws has w = 0.
 
 		const float inv_total_life = 1.f / total_life;
+		const bool hidden = !settings.burst && (rng.unitRandom() >= settings.emission_frac) && (settings.emission_frac < 1);
+		const float stored_age_frac = hidden ? (age_frac + 2.f) : age_frac;
 		const uint32 rng_state = rng.nextUInt();
 
 		std::memcpy(p + pos_offset_B,            pos.x,           sizeof(float) * 3);
-		std::memcpy(p + age_frac_offset_B,       &age_frac,       sizeof(float));
+		std::memcpy(p + age_frac_offset_B,       &stored_age_frac, sizeof(float));
 		std::memcpy(p + vel_offset_B,            vel.x,           sizeof(float) * 3);
 		std::memcpy(p + inv_total_life_offset_B, &inv_total_life, sizeof(float));
 		std::memcpy(p + rng_state_offset_B,      &rng_state,      sizeof(uint32));
@@ -444,6 +452,23 @@ bool ParticleRenderer::removeEmitter(const ParticleEmitterRef& emitter)
 }
 
 
+void ParticleRenderer::finishEmitter(const ParticleEmitterRef& emitter)
+{
+	if(emitter.isNull() || emitter->removed || emitter->settings.burst) // Bursts finish by themselves.
+		return;
+
+	if(!emitter->isGLDataBuilt()) // If it hasn't got any particles yet:
+	{
+		removeEmitter(emitter);
+		return;
+	}
+
+	// Treat it as a burst from now on: its particles aren't respawned, and think() removes it after max_life, when they have all died.
+	emitter->settings.burst = true;
+	emitter->simulated_time = 0;
+}
+
+
 void ParticleRenderer::removeAllEmitters()
 {
 	for(size_t i=0; i<emitters.vector.size(); ++i)
@@ -526,6 +551,8 @@ void ParticleRenderer::think()
 
 		glUniform3fv(update_locs.emitter_pos_ws, 1, settings.emitter_pos_ws.x);
 		glUniform1f (update_locs.emit_radius,       settings.emit_radius);
+		glUniform3fv(update_locs.emit_half_axis_ws, 1, settings.emit_half_axis_ws.x);
+		glUniform1f (update_locs.emission_frac,     settings.emission_frac);
 		const bool wrap = settings.wrap && (settings.emit_radius > 0); // A zero-width cube has no inverse width.
 		glUniform1i (update_locs.wrap,              wrap ? 1 : 0);
 		glUniform1f (update_locs.inv_wrap_width,    wrap ? (1 / (2 * settings.emit_radius)) : 0.f);

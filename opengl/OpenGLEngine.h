@@ -380,6 +380,7 @@ struct GLObject
 	
 	bool always_visible; // For objects like the move/rotate arrows, that should be visible even when behind other objects.
 	bool draw_to_mask_map; // Draw to terrain mask map?
+	bool draw_snow; // Draw snow on upwards-facing surfaces, if OpenGLScene::draw_snow is also set?  True by default.  Call OpenGLEngine::updateAllMaterialDataOnGPU() after changing it on an object that has been added to the engine.
 	int num_instances_to_draw; // e.g. num matrices built in instance_matrix_vbo.
 	js::Vector<GlInstanceInfo, 16> instance_info; // Used for updating instance + imposter matrices.
 	
@@ -658,6 +659,7 @@ public:
 
 	bool enable_shadow_mapping; // True by default
 	bool draw_water; // True by default
+	bool draw_snow; // Draw snow on upwards-facing surfaces of objects with GLObject::draw_snow set?  Can be toggled at runtime.  False by default.
 	bool draw_aurora; // False by default
 
 	bool draw_overlay_objects; // Can be toggled at runtime.  True by default.
@@ -1325,7 +1327,9 @@ public:
 
 	void setCirrusTexture(const Reference<OpenGLTexture>& tex);
 
-	//void setSnowIceTexture(const Reference<OpenGLTexture>& tex) { this->snow_ice_normal_map = tex; }
+	//void setSnowIceTexture(const Reference<OpenGLTexture>& tex) { this->snow_ice_normal_map = tex; } // Snow is only drawn if this is set.
+	void setSnowTrackTexture(const Reference<OpenGLTexture>& tex) { this->snow_track_tex = tex; } // Map of how far the snow has been pressed down.  May be null.  See snowTrackFrac() in phong_frag_shader.glsl.
+	bool isSnowDrawnInScene(const OpenGLScene& scene) const { return scene.draw_snow; }
 	//----------------------------------------------------------------------------------------
 
 	//------------------------------- Terrain --------------------
@@ -1611,7 +1615,7 @@ public:
 	static void setStandardTextureUnitUniformsForProgram(const OpenGLProgram& program);
 private:
 	static void doSetStandardTextureUnitUniformsForBoundProgram(const OpenGLProgram& program);
-	void setUniformsForPhongProg(const OpenGLMaterial& opengl_mat, const OpenGLMeshRenderData& mesh_data, PhongUniforms& uniforms) const;
+	void setUniformsForPhongProg(const GLObject& ob, const OpenGLMaterial& opengl_mat, PhongUniforms& uniforms) const;
 	void bindTexturesForPhongProg(const OpenGLMaterial& opengl_mat);
 	void partiallyClearBuffer(const Vec2f& begin, const Vec2f& end);
 	Matrix4f getReverseZMatrixOrIdentity() const;
@@ -1827,6 +1831,7 @@ private:
 	Reference<OpenGLTexture> cosine_env_tex;
 	Reference<OpenGLTexture> specular_env_tex;
 	//Reference<OpenGLTexture> snow_ice_normal_map;
+	Reference<OpenGLTexture> snow_track_tex;
 
 	Reference<IrradianceProbes> irradiance_probes;
 	Reference<OpenGLProgram> probe_bake_from_cubemap_prog;

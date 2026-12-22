@@ -26,7 +26,7 @@ uniform float end_radius; // ... and at death.
 
 void main()
 {
-	// A dead particle of a burst emitter, which isn't respawned.  Put all four corners at the same point outside the
+	// A dead particle of a burst emitter, which isn't respawned, or a particle that is hidden to reduce the emission rate.  Put all four corners at the same point outside the
 	// clip volume, so the quad is degenerate and clipped away.
 	if(particle_age_frac_in >= 1.0)
 	{
