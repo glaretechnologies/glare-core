@@ -3464,7 +3464,8 @@ void OpenGLEngine::buildFogPostProcessProg()
 void OpenGLEngine::buildVolumetricCloudProgs()
 {
 	{
-		const std::string key_defs = preprocessorDefsForKey(ProgramKey(ProgramKey::ProgramName_cloud, ProgramKeyArgs())); // Needed to define MATERIALISE_EFFECT to 0 etc.
+		// preprocessorDefsForKey() is needed to define MATERIALISE_EFFECT to 0 etc.  CLOUD_ENV_MAP must be defined as well, as using an undefined macro in #if is an error on Mac.
+		const std::string key_defs = preprocessorDefsForKey(ProgramKey(ProgramKey::ProgramName_cloud, ProgramKeyArgs())) + "#define CLOUD_ENV_MAP 0\n";
 		cloud_prog = new OpenGLProgram(
 			"cloud",
 			new OpenGLShader(shaders_dir + "/dof_blur_vert_shader.glsl", version_directive, key_defs + preprocessor_defines, GL_VERTEX_SHADER),
