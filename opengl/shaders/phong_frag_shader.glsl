@@ -716,15 +716,14 @@ void main()
 			vec2 sand_uvs_dy = dFdy(sand_uvs);
 
 			highp float h = pos_ws.z - water_level_z;
-			float unit_normal_z = normalize(unit_normal_ws).z;
 			const float max_beach_h = 4.1; // Upper bound on beach_top + 0.2 below (fbm() is at most ~1.03).  Update if the beach_top formula changes.
-			if((sed_weight > 0.0) && (unit_normal_z > 0.85) && (h < max_beach_h))
+			if((sed_weight > 0.0) && (unit_normal_ws.z > 0.85) && (h < max_beach_h))
 			{
 				float n_large = fbm(pos_ws.xy * (1.0 / 800.0), fbm_tex);                    // ~200 m
 				float n_mid   = fbm(pos_ws.xy * (1.0 / 80.0)  + vec2(0.31, 0.77), fbm_tex); // ~20 m
 
 				float beach_top = 3.5 + n_large * 0.2 + n_mid * 0.1;
-				float beach_weight = (1.0 - smoothstep(beach_top - 0.3, beach_top + 0.2, h)) * smoothstep(0.85, 0.95, unit_normal_z) * sed_weight;
+				float beach_weight = (1.0 - smoothstep(beach_top - 0.3, beach_top + 0.2, h)) * smoothstep(0.85, 0.95, unit_normal_ws.z) * sed_weight;
 
 				// The sand texture colour is multiplied here to make it brighter - to look like white sand.
 				const float SAND_TEX_MULTIPLIER = 2.3;
@@ -1210,7 +1209,7 @@ void main()
 			float V_dot_n = abs(dot(unit_cam_to_pos_ws, prepass_unit_normal_ws));
 			float depth_thresh = 0.005 * frag_depth / max(0.05, V_dot_n);
 
-			vec3 unit_normal_cs = normalize(frag_view_matrix * vec4(prepass_unit_normal_ws, 0.0)).xyz;
+			vec3 unit_normal_cs = (frag_view_matrix * vec4(prepass_unit_normal_ws, 0.0)).xyz;
 
 			const float NORM_DOT_THRESHOLD = 0.7;
 			vec4 ssao_val = vec4(0.0);
@@ -1585,7 +1584,7 @@ void main()
 	vec3 unit_normal;
 	if((mat_common_flags & DOING_SSAO_PREPASS_FLAG) != 0) // If doing prepass:
 	{
-		unit_normal = normalize(frag_view_matrix * vec4(unit_normal_ws, 0.0)).xyz; // use cam space normal
+		unit_normal = (frag_view_matrix * vec4(unit_normal_ws, 0.0)).xyz; // use cam space normal
 		colour_out.w = unclamped_roughness;
 	}
 	else
