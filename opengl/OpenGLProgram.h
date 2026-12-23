@@ -53,6 +53,7 @@ struct UniformLocations
 	int water_colour_texture_location;
 	int snow_ice_normal_map_location;
 	int snow_track_tex_location;
+	int fbm_slope_tex_location;
 	
 	int dynamic_depth_tex_location;
 	int static_depth_tex_location;

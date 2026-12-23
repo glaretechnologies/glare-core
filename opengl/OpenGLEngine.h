@@ -1806,6 +1806,7 @@ private:
 
 	ImageMapFloatRef fbm_imagemap;
 	Reference<OpenGLTexture> fbm_tex;
+	Reference<OpenGLTexture> fbm_slope_tex; // x and y slope of fbm_tex.  Used for perturbing the snow normal, see snowGradient() in phong_frag_shader.glsl.
 	Reference<OpenGLTexture> detail_tex[4];
 	Reference<OpenGLTexture> detail_normal_map[4];
 	Reference<OpenGLTexture> detail_heightmap[4];

@@ -31,6 +31,7 @@ size_t bytesPerPixel(OpenGLTextureFormat format)
 		case Format_Greyscale_Uint8: return 1;
 		case Format_Greyscale_Float: return 4;
 		case Format_Greyscale_Half: return 2;
+		case Format_RG_Linear_Uint8: return 2;
 		case Format_SRGB_Uint8: return 3;
 		case Format_SRGBA_Uint8: return 4;
 		case Format_RGB_Linear_Uint8: return 3;
@@ -79,6 +80,7 @@ size_t numChannels(OpenGLTextureFormat format)
 		case Format_Greyscale_Uint8: return 1;
 		case Format_Greyscale_Float: return 1;
 		case Format_Greyscale_Half: return 1;
+		case Format_RG_Linear_Uint8: return 2;
 		case Format_SRGB_Uint8: return 3;
 		case Format_SRGBA_Uint8: return 4;
 		case Format_RGB_Linear_Uint8: return 3;
@@ -114,6 +116,7 @@ const char* textureFormatString(OpenGLTextureFormat format)
 		case Format_Greyscale_Uint8: return "Format_Greyscale_Uint8";
 		case Format_Greyscale_Float: return "Format_Greyscale_Float";
 		case Format_Greyscale_Half: return "Format_Greyscale_Half";
+		case Format_RG_Linear_Uint8: return "Format_RG_Linear_Uint8";
 		case Format_SRGB_Uint8: return "Format_SRGB_Uint8";
 		case Format_SRGBA_Uint8: return "Format_SRGBA_Uint8";
 		case Format_RGB_Linear_Uint8: return "Format_RGB_Linear_Uint8";
@@ -155,6 +158,7 @@ double TextureData::uncompressedBitsPerChannel() const
 		case Format_Greyscale_Uint8: return 8;
 		case Format_Greyscale_Float: return 32;
 		case Format_Greyscale_Half: return 16;
+		case Format_RG_Linear_Uint8: return 8;
 		case Format_SRGB_Uint8: return 8;
 		case Format_SRGBA_Uint8: return 8;
 		case Format_RGB_Linear_Uint8: return 8;

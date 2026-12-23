@@ -206,6 +206,11 @@ void OpenGLTexture::getGLFormat(OpenGLTextureFormat format_, GLint& internal_for
 		gl_format = GL_RED;
 		type = GL_HALF_FLOAT;
 		break;
+	case Format_RG_Linear_Uint8:
+		internal_format = GL_RG8;
+		gl_format = GL_RG;
+		type = GL_UNSIGNED_BYTE;
+		break;
 	case Format_SRGB_Uint8:
 		internal_format = GL_SRGB8;
 		gl_format = GL_RGB;
@@ -334,6 +339,8 @@ static size_t getPixelSizeB(GLenum gl_format, GLenum type)
 	size_t num_components = 1;
 	if(gl_format == GL_RED || gl_format == GL_DEPTH_COMPONENT)
 		num_components = 1;
+	else if(gl_format == GL_RG)
+		num_components = 2;
 	else if(gl_format == GL_RGB || gl_format == GL_RGB_INTEGER)
 		num_components = 3;
 	else if(gl_format == GL_RGBA || gl_format == GL_RGBA_INTEGER)
@@ -357,6 +364,7 @@ std::string getStringForGLInternalFormat(GLint internal_format)
 		case GL_RGB: return "GL_RGB";
 		case GL_R32F: return "GL_R32F";
 		case GL_R16F: return  "GL_R16F";
+		case GL_RG8: return "GL_RG8";
 		case GL_SRGB8: return  "GL_SRGB8";
 		case GL_SRGB8_ALPHA8: return "GL_SRGB8_ALPHA8";
 		case GL_RGB8: return "GL_RGB8";

@@ -159,7 +159,6 @@ enum TextureUnitIndices
 	STATIC_DEPTH_TEX_TEXTURE_UNIT_INDEX,
 
 	COSINE_ENV_TEXTURE_UNIT_INDEX,
-	PROBE_IRRADIANCE_TEXTURE_UNIT_INDEX,
 	SPECULAR_ENV_TEXTURE_UNIT_INDEX,
 	BLUE_NOISE_TEXTURE_UNIT_INDEX,
 	FBM_TEXTURE_UNIT_INDEX,
@@ -188,6 +187,7 @@ enum TextureUnitIndices
 	AURORA_TEXTURE_UNIT_INDEX,
 	//SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX,
 	SNOW_TRACK_TEXTURE_UNIT_INDEX,
+	FBM_SLOPE_TEXTURE_UNIT_INDEX,
 
 	SSAO_TEXTURE_UNIT_INDEX,
 	SSAO_SPECULAR_TEXTURE_UNIT_INDEX,
@@ -195,8 +195,9 @@ enum TextureUnitIndices
 	PREPASS_NORMAL_TEXTURE_UNIT_INDEX,
 	PREPASS_DEPTH_TEXTURE_UNIT_INDEX,
 
-	// Units only used when settings.volumetric_clouds_support is set.  These come last so that the units above fit in the
-	// 32 texture units that WebGL 2 guarantees, as the web client doesn't support volumetric clouds.
+	// Units only used when settings.irradiance_probes_support or settings.volumetric_clouds_support is set.  These come last so that the units above
+	// fit in the 32 texture units that WebGL 2 guarantees, as the web client doesn't support irradiance probes or volumetric clouds.
+	PROBE_IRRADIANCE_TEXTURE_UNIT_INDEX,
 	CLOUD_ENV_TEXTURE_UNIT_INDEX,    // Directional map of the clouds, read by reflective materials.
 	CLOUD_SHAPE_TEXTURE_UNIT_INDEX,  // GL_TEXTURE_3D volumes, see CloudNoise.h.
 	CLOUD_DETAIL_TEXTURE_UNIT_INDEX,
@@ -630,6 +631,7 @@ OpenGLEngine::~OpenGLEngine()
 
 	// Destroy textures now, since they may use texture views
 	fbm_tex = NULL;
+	fbm_slope_tex = NULL;
 	for(size_t i=0; i<staticArrayNumElems(detail_tex); ++i)
 		detail_tex[i] = NULL;
 	for(size_t i=0; i<staticArrayNumElems(detail_heightmap); ++i)
@@ -1650,6 +1652,7 @@ void OpenGLEngine::getUniformLocations(Reference<OpenGLProgram>& prog)
 	prog->uniform_locations.prepass_normal_tex_location		= prog->getUniformLocation("prepass_normal_tex");
 	//prog->uniform_locations.snow_ice_normal_map_location	= prog->getUniformLocation("snow_ice_normal_map");
 	prog->uniform_locations.snow_track_tex_location			= prog->getUniformLocation("snow_track_tex");
+	prog->uniform_locations.fbm_slope_tex_location			= prog->getUniformLocation("fbm_slope_tex");
 
 	prog->uniform_locations.dynamic_depth_tex_location		= prog->getUniformLocation("dynamic_depth_tex");
 	prog->uniform_locations.static_depth_tex_location		= prog->getUniformLocation("static_depth_tex");
@@ -2152,7 +2155,48 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 					OpenGLTextureFormat::Format_Greyscale_Uint8, OpenGLTexture::Filtering_Fancy);
 			}
 
-			conPrint("fbm_tex creation took " + timer.elapsedString());
+			conPrint("fbm_tex creation took " + timer.elapsedStringMSWIthNSigFigs());
+		}
+
+		// Make FBM slope texture: the x and y slope of the FBM texture, i.e. the change in FBM value per unit of texture coordinate.
+		{
+			Timer timer;
+			const int W = (int)fbm_imagemap->getWidth(); // Power of 2
+			const float* const fbm_data = fbm_imagemap->getData();
+
+			const int HALF_STEP = 5; // Half the central difference step, in FBM texels.  Bumps smaller than the step are smoothed out.
+			const float MAX_SLOPE = 16.f; // Slope corresponding to the largest texel value. Estimated. NOTE: needs to match FBM_SLOPE_TEX_MAX_SLOPE in phong_frag_shader.glsl.
+			const int BLOCK_W = 4; // Each slope texel is the average over a block of this many FBM texels in width.  The step above removes detail finer than this.
+			const int slope_W = W / BLOCK_W; // Width of slope texture
+			const float scale = (float)W / (2 * HALF_STEP) * (127.f / MAX_SLOPE) / (BLOCK_W * BLOCK_W);
+
+			js::Vector<uint8> slope_data((size_t)slope_W * slope_W * 2);
+			for(int sy=0; sy<slope_W; ++sy)
+			for(int sx=0; sx<slope_W; ++sx)
+			{
+				float sum_x = 0;
+				float sum_y = 0;
+				for(int y=sy*BLOCK_W; y<(sy + 1)*BLOCK_W; ++y)
+				{
+					const float* const row   = fbm_data + (size_t)y * W;
+					const float* const row_0 = fbm_data + (size_t)((y - HALF_STEP) & (W - 1)) * W; // The FBM tiles, so wrap coordinates.
+					const float* const row_1 = fbm_data + (size_t)((y + HALF_STEP) & (W - 1)) * W;
+					for(int x=sx*BLOCK_W; x<(sx + 1)*BLOCK_W; ++x)
+					{
+						sum_x += row[(x + HALF_STEP) & (W - 1)] - row[(x - HALF_STEP) & (W - 1)];
+						sum_y += row_1[x] - row_0[x];
+					}
+				}
+
+				uint8* const texel = &slope_data[((size_t)sy * slope_W + sx) * 2];
+				texel[0] = (uint8)(myClamp(sum_x * scale, -127.f, 127.f) + 128.5f); // Zero slope is stored as exactly 128.
+				texel[1] = (uint8)(myClamp(sum_y * scale, -127.f, 127.f) + 128.5f);
+			}
+
+			fbm_slope_tex = new OpenGLTexture(slope_W, slope_W, this, slope_data,
+				OpenGLTextureFormat::Format_RG_Linear_Uint8, OpenGLTexture::Filtering_Fancy);
+
+			conPrint("fbm_slope_tex creation took " + timer.elapsedStringMSWIthNSigFigs());
 		}
 
 		// Make the 3D noise volumes the volumetric cloud raymarch shapes its clouds from.
@@ -2354,7 +2398,7 @@ void OpenGLEngine::initialise(const std::string& data_dir_, Reference<TextureSer
 		preprocessor_defines += "#define IRRADIANCE_PROBES_SUPPORT " + (settings.irradiance_probes_support ? std::string("1") : std::string("0")) + "\n";
 
 		// Snow tracks use another texture sampler in the phong fragment shader.  WebGL and Mac OpenGL may only support 16 samplers per fragment shader.
-		// The terrain shader uses 13 with snow tracks, if SSAO, irradiance probes and volumetric clouds are not supported.
+		// The terrain shader uses 14 with snow tracks, if SSAO, irradiance probes and volumetric clouds are not supported.
 #if defined(EMSCRIPTEN) || defined(OSX)
 		const bool snow_tracks_support = !settings.ssao_support && !settings.irradiance_probes_support && !settings.volumetric_clouds_support;
 #else
@@ -13465,6 +13509,7 @@ void OpenGLEngine::doSetStandardTextureUnitUniformsForBoundProgram(const OpenGLP
 
 	//glUniform1i(program.uniform_locations.snow_ice_normal_map_location, SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX);
 	glUniform1i(program.uniform_locations.snow_track_tex_location, SNOW_TRACK_TEXTURE_UNIT_INDEX);
+	glUniform1i(program.uniform_locations.fbm_slope_tex_location, FBM_SLOPE_TEXTURE_UNIT_INDEX);
 }
 
 
@@ -13559,6 +13604,7 @@ void OpenGLEngine::bindStandardTexturesToTextureUnits()
 	//	bindTextureToTextureUnit(*snow_ice_normal_map, /*texture_unit_index=*/SNOW_ICE_NORMAL_MAP_TEXTURE_UNIT_INDEX);
 
 	bindTextureToTextureUnit(snow_track_tex ? *snow_track_tex : *dummy_black_tex, /*texture_unit_index=*/SNOW_TRACK_TEXTURE_UNIT_INDEX);
+	bindTextureToTextureUnit(*this->fbm_slope_tex, /*texture_unit_index=*/FBM_SLOPE_TEXTURE_UNIT_INDEX);
 
 	//const int num_bound = getNumBoundTextures(/*max_texture_unit_index=*/PREPASS_DEPTH_TEXTURE_UNIT_INDEX);
 	//printVar(num_bound);
